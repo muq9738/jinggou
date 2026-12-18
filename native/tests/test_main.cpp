@@ -187,7 +187,7 @@ int main(int argc,char** argv) {
         require(tree["files"]==2 && tree["trianglesAllLods"]==3,"分页文件/原 LOD 保留");checks++;
         for(const auto& record:tree["records"]) if(fs::path(record["source"].get<std::string>()).filename()=="root.osgb") {
             auto bytes=readBytes(temp/"out-tree"/record["tileset"].get<std::string>());auto manifest=Json::parse(bytes);
-            require(std::abs(manifest["root"]["geometricError"].get<double>()-0.02)<1e-12,"空分组不能放大 LOD 误差");checks++;
+            require(std::abs(manifest["root"]["geometricError"].get<double>()-0.04)<1e-12,"空分组不能放大 LOD 误差");checks++;
         }
         auto missing=new osg::PagedLOD;missing->addChild(triangle().get(),0,128);missing->setFileName(1,"absent.osgb");missing->setRange(1,128,1e9);
         writeNode(missing,temp/"missing.osgb");failed=false;

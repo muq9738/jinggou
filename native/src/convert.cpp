@@ -406,7 +406,7 @@ struct Engine {
         if(!children.empty()) {
             double extent=std::max({tile.bounds.xMax()-tile.bounds.xMin(),tile.bounds.yMax()-tile.bounds.yMin(),tile.bounds.zMax()-tile.bounds.zMin()});
             // 仅按源文件层级递推，纯索引文件也继承下一层误差；无人工分组层。
-            error=childError>0?childError*2.0:extent/50.0;
+            error=childError>0?childError*2.0:extent/25.0;
         }
         tile.json["boundingVolume"]=boundingBoxJson(tile.bounds);tile.json["geometricError"]=error;tile.json["refine"]=tile.json.value("refine","REPLACE");
         tile.error=error;
@@ -1058,7 +1058,7 @@ Json convert(const Options& requested) {
                 double extent=std::max({node.pending.bounds.xMax()-node.pending.bounds.xMin(),
                                         node.pending.bounds.yMax()-node.pending.bounds.yMin(),
                                         node.pending.bounds.zMax()-node.pending.bounds.zMin()});
-                tileError=childError>0?childError*2.0:extent/50.0;
+                tileError=childError>0?childError*2.0:extent/25.0;
             }
             node.pending.json["boundingVolume"]=boundingBoxJson(node.pending.bounds);
             node.pending.json["geometricError"]=tileError;
@@ -1136,7 +1136,7 @@ Json convert(const Options& requested) {
     // 确保单层或小场景在任意初始视距下首帧都能立即遍历到首个有效内容层。
     if(bounds.valid()) {
         double extent=std::max({bounds.xMax()-bounds.xMin(),bounds.yMax()-bounds.yMin(),bounds.zMax()-bounds.zMin()});
-        error=std::max({error,extent/50.,2000.});
+        error=std::max({error,extent/25.,2000.});
     } else if(!(error>0)) {
         error=2000.;
     }

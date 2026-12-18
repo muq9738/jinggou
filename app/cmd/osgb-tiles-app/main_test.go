@@ -64,7 +64,7 @@ func TestDualHTTPUIAndHTTPSCompatListener(t *testing.T) {
 		Manager:   manager,
 		Runner:    &runner.Exec{},
 		Web:       web.Files,
-		Version:   "0.6.0",
+		Version:   "0.2.0",
 		DataDir:   dataDir,
 		HTTPSAddr: "127.0.0.1:0",
 	})
@@ -205,13 +205,13 @@ func TestUpdaterStatusInConfigAndDoctor(t *testing.T) {
 		Manager:      manager,
 		Runner:       &runner.Exec{},
 		Web:          web.Files,
-		Version:      "0.6.1",
+		Version:      "0.2.0",
 		DataDir:      dataDir,
 		CheckUpdates: func() {},
 		UpdaterStatus: func() api.UpdaterInfo {
 			return api.UpdaterInfo{
 				Enabled:          true,
-				AvailableVersion: "0.6.2",
+				AvailableVersion: "0.2.1",
 			}
 		},
 	})
@@ -240,7 +240,7 @@ func TestUpdaterStatusInConfigAndDoctor(t *testing.T) {
 			t.Fatalf("解析 %s 响应失败：%v", endpoint, err)
 		}
 		resp.Body.Close()
-		if payload.Updater == nil || !payload.Updater.Enabled || payload.Updater.AvailableVersion != "0.6.2" {
+		if payload.Updater == nil || !payload.Updater.Enabled || payload.Updater.AvailableVersion != "0.2.1" {
 			t.Fatalf("%s updater 状态不符合预期：%+v", endpoint, payload.Updater)
 		}
 	}

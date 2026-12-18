@@ -188,6 +188,25 @@ int main(int argc,char** argv) {
         for(const auto& image:fs::directory_iterator(root/"baseline/textures")) require(readBytes(image.path())==readBytes(o.output/"textures"/image.path().filename()),"original texture changed");
         auto row=top["topAncestors"][0];require(row["inputTriangles"]==256 && row["targetTriangles"]==128,"OSGB average face budget");
         require(row["outputTriangles"].get<unsigned>()<=128 && row["collapses"].get<unsigned>()>0,"actual constrained QEM reduction");auditParent(o.output,row);
+        // A single resident root must not bypass Top: mesh-to-osgb emits exactly
+        // this shape, and otherwise publishes its full-resolution root as the
+        // first payload instead of a lightweight overview.
+        nodeFile(grid(160).get(),root/"single-resident.osgb");
+        Options single; single.input=root/"single-resident.osgb"; single.output=root/"single-resident-out";
+        single.srs="ENU:0,0"; single.rebuildTop=true; single.compressGeometry=false; single.threads=1;
+        auto singleReport=convert(single);
+        require(singleReport["topGlbs"]==1 && singleReport["topAncestors"][0]["inputCount"]==1,
+            "single resident root must receive one rebuilt parent");
+        auto singleRow=singleReport["topAncestors"][0];
+        require(singleRow["inputTriangles"]==51200 && singleRow["targetTriangles"]==25600,
+            "single resident root must halve geometry up to the 35k overview cap");
+        require(singleRow["outputTriangles"].get<unsigned>()<=25600 && singleRow["collapses"].get<unsigned>()>0,
+            "single resident root QEM must actually reduce the overview");
+        auto singleTiles=jsonFile(single.output/"tileset.json");
+        require(singleTiles["root"]["children"][0]["children"][0].contains("content"),
+            "single resident source content must remain as the rebuilt parent's child");
+        require(singleRow["bake"]["bakedPixels"].get<unsigned>()>0,
+            "single resident parent must retain a baked texture");
         // Pause at start of Top after all sources have durable records. Reject
         // changing the switch, then rebuild derived assets on a true resume.
         o.output=root/"resumed";o.checkpointDir=root/"checkpoint";o.pauseFile=root/"pause";

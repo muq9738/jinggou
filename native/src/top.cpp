@@ -1105,7 +1105,11 @@ class Builder {
 public:
     Json audit=Json::array();Builder(const Options& o,const SpatialReference* s):options_(o),spatial_(s) {}
     Item build(std::vector<Item> inputs) {
-        check(options_);if(inputs.size()==1) return std::move(inputs.front());
+        check(options_);
+        // A single resident root still needs a coarse parent. Previously it was
+        // returned unchanged, making --rebuild-top a no-op for the single-OSGB
+        // trees emitted by --mesh-to-osgb (including their oversized root GLB).
+        if(inputs.size()==1 && inputs.front().triangles<=35000) return std::move(inputs.front());
         auto groups=partition(inputs);
         if(!groups.empty()) {
             std::vector<Item> grouped;for(auto& group:groups) if(!group.empty()) {std::vector<Item> sub;for(auto i:group) sub.push_back(std::move(inputs[i]));grouped.push_back(build(std::move(sub)));}inputs=std::move(grouped);
@@ -1115,7 +1119,7 @@ public:
             children.push_back(input.tile);bounds.expandBy(input.bounds);childError=std::max(childError,input.error);
             meshes.insert(meshes.end(),input.meshes.begin(),input.meshes.end());sum+=input.triangles;
         }
-        std::size_t target=(sum+inputs.size()-1)/inputs.size();auto mesh=collect(meshes,nullptr);
+        std::size_t target=inputs.size()==1?std::min<std::size_t>(35000,sum/2):(sum+inputs.size()-1)/inputs.size();auto mesh=collect(meshes,nullptr);
         auto seal=sealBoundaries(mesh,options_.topSealDistance);
         // Inputs have already been projected once when creating source Items.
         auto metrics=simplify(mesh,target,options_);metrics["boundarySeal"]=seal;metrics["uniqueInputTriangles"]=metrics["inputTriangles"];metrics["inputTriangles"]=sum;
@@ -1132,7 +1136,7 @@ public:
         if(options_.observeTopGeometry) options_.observeTopGeometry(name,output);
         auto content=writeGlb(output,options_.output/"content"/name,options_.output/"textures",preserveTopEncoded,nullptr,options_.compressGeometry,false,&options_);
         bounds.expandBy(content.bounds);double extent=std::max({bounds.xMax()-bounds.xMin(),bounds.yMax()-bounds.yMin(),bounds.zMax()-bounds.zMin()});
-        double error=childError>0?childError*2:extent/50.;
+        double error=childError>0?childError*2:extent/25.;
         Json tile={{"boundingVolume",boundingBoxJson(bounds)},{"geometricError",error},{"refine","REPLACE"},{"content",{{"uri","content/"+name}}},{"children",children}};
         metrics["atlasFillRatio"]=atlasFill;metrics["atlasScale"]=atlasScale;metrics["content"]="content/"+name;metrics["inputCount"]=inputs.size();metrics["bake"]=baked.audit;metrics["geometricErrorHeuristic"]=error;metrics["lossy"]=true;
         metrics["images"]=content.imageAudit;metrics["draco"]=content.dracoAudit;
