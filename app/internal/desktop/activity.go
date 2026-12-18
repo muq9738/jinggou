@@ -97,6 +97,11 @@ func JobKindLabel(spec jobs.Spec) string {
 		return "视频抽帧"
 	case jobs.PhotoParams:
 		return "图片补参"
+	case jobs.Gaussian:
+		if spec.GaussianEngine == jobs.GaussianSemantic {
+			return "三维语义"
+		}
+		return "照片建模"
 	default:
 		return "格式转换"
 	}

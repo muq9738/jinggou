@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-stage-tone="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>轻量预览 · 景构</title>
+<title>Light 3D Preview · JingGou</title>
 <link rel="stylesheet" href="/viewer.css">
 <script type="importmap">
 {
@@ -16,30 +16,72 @@
 </script>
 </head>
 <body>
-<header class="viewer-bar">
-  <button id="close" class="back" type="button" title="返回任务（Esc）"><span aria-hidden="true">←</span><span>返回任务</span></button>
-  <span class="bar-divider" aria-hidden="true"></span>
-  <div class="model-name"><strong>轻量预览 · Three.js</strong><span id="job-name">正在读取任务</span></div>
-  <nav class="view-switch" aria-label="相机视角">
-    <button type="button" data-view="orbit" class="active" aria-pressed="true" disabled>透视</button>
-    <button type="button" data-view="top" aria-pressed="false" disabled>俯视</button>
-    <button type="button" data-view="front" aria-pressed="false" disabled>正视</button>
-  </nav>
-  <div class="viewer-actions">
-    <button id="fit" class="icon-button" type="button" disabled title="适应模型（H）" aria-label="适应模型">适应</button>
-    <button id="fullscreen" class="icon-button" type="button" title="全屏（F）" aria-label="全屏">全屏</button>
-  </div>
-</header>
 <main id="viewport">
-  <div id="three" aria-label="可连续旋转、平移和缩放的轻量三维模型"></div>
+  <div id="three" aria-label="Interactive Three.js 3D Preview"></div>
+  <div class="stage-vignette" aria-hidden="true"></div>
+
+  <header class="viewer-hud">
+    <div class="hud-capsule hud-left">
+      <button id="close" class="hud-btn hud-back" type="button" data-i18n-title="viewer.back" title="返回工作台">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="m14 6-6 6 6 6M8 12h11"/></svg>
+        <span data-i18n="viewer.back">返回工作台</span>
+      </button>
+      <span class="hud-sep" aria-hidden="true"></span>
+      <div class="model-name">
+        <strong data-i18n="viewer.modeLightThree">轻量预览 · Three.js</strong>
+        <span id="job-name">…</span>
+      </div>
+      <span class="hud-sep" aria-hidden="true"></span>
+      <div id="stats" class="stats" aria-live="polite">
+        <span class="load-state"><i class="status-dot"></i><b id="load-state" data-i18n="viewer.state.init">初始化</b></span>
+        <span><span data-i18n="viewer.drawCalls">绘制调用</span> <b id="draw-calls">0</b></span>
+        <span><span data-i18n="viewer.triangles">三角面</span> <b id="triangles">0</b></span>
+      </div>
+    </div>
+
+    <div class="hud-capsule hud-right">
+      <nav class="view-switch" aria-label="Camera Views">
+        <button type="button" data-view="orbit" class="active" aria-pressed="true" disabled data-i18n="viewer.viewOrbit">透视</button>
+        <button type="button" data-view="top" aria-pressed="false" disabled data-i18n="viewer.viewTop">俯视</button>
+        <button type="button" data-view="front" aria-pressed="false" disabled data-i18n="viewer.viewFront">正视</button>
+      </nav>
+      <span class="hud-sep" aria-hidden="true"></span>
+      <div id="stage-picker" class="stage-picker" role="group" data-i18n-title="viewer.backdrop" title="画布环境">
+        <button type="button" class="stage-swatch active" data-stage="obsidian" data-i18n-title="viewer.bg.obsidian" title="曜石黑"><i style="background:#0c1018"></i></button>
+        <button type="button" class="stage-swatch" data-stage="twilight" data-i18n-title="viewer.bg.twilight" title="暮蓝灰"><i style="background:#161e2e"></i></button>
+        <button type="button" class="stage-swatch" data-stage="porcelain" data-i18n-title="viewer.bg.porcelain" title="瓷白"><i style="background:#eef2f7"></i></button>
+      </div>
+      <button id="fit" class="hud-icon-btn" type="button" disabled data-i18n-title="viewer.fit" title="居中复位 (H)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/></svg>
+      </button>
+      <button id="fullscreen" class="hud-icon-btn" type="button" data-i18n-title="viewer.fullscreen" title="全屏 (F)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg>
+      </button>
+    </div>
+  </header>
+
   <div id="loading" class="loading" role="status" aria-live="polite">
-    <div class="loading-card"><span class="spinner" aria-hidden="true"></span><strong>正在准备轻量模型</strong><span id="loading-detail">读取 preview/tileset.json</span><span class="loading-track" aria-hidden="true"><i id="loading-progress"></i></span></div>
+    <div class="loading-card">
+      <span class="spinner" aria-hidden="true"></span>
+      <strong data-i18n="viewer.loadingTitle">正在载入三维场景</strong>
+      <span id="loading-detail" data-i18n="viewer.loadingDetail">读取 preview/tileset.json</span>
+      <span class="loading-track" aria-hidden="true"><i id="loading-progress"></i></span>
+    </div>
   </div>
-  <div id="error" class="viewer-error" role="alert" hidden><strong>暂时无法显示轻量模型</strong><p id="error-message"></p><button id="retry" type="button">重新加载</button></div>
+  <div id="error" class="viewer-error" role="alert" hidden>
+    <strong data-i18n="viewer.errorTitle">未能加载三维场景</strong>
+    <p id="error-message"></p>
+    <button id="retry" type="button" data-i18n="viewer.retry">重新加载</button>
+  </div>
   <div id="notice" class="view-notice" role="status" hidden></div>
   <div id="orbit-reticle" class="orbit-reticle" aria-hidden="true" hidden><i></i></div>
-  <div id="stats" class="stats" aria-live="polite"><span class="load-state"><i class="status-dot"></i><b id="load-state">初始化</b></span><span>Draw call <b id="draw-calls">0</b></span><span>三角面 <b id="triangles">0</b></span></div>
-  <div class="navigation-hint"><span><kbd>左键</kbd> 旋转</span><i></i><span><kbd>右键</kbd> 平移</span><i></i><span><kbd>滚轮</kbd> 缩放</span><i></i><span><kbd>H</kbd> 复位</span></div>
+
+  <div class="navigation-hint">
+    <span><kbd data-i18n="viewer.hintLeft">左键</kbd> <span data-i18n="viewer.hintRotate">旋转</span></span><i></i>
+    <span><kbd data-i18n="viewer.hintRight">右键</kbd> <span data-i18n="viewer.hintPan">平移</span></span><i></i>
+    <span><kbd data-i18n="viewer.hintWheel">滚轮</kbd> <span data-i18n="viewer.hintZoom">缩放</span></span><i></i>
+    <span><kbd>H</kbd> <span data-i18n="viewer.hintReset">复位</span></span>
+  </div>
 </main>
 <script type="module" src="/preview.js"></script>
 </body>

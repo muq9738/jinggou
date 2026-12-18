@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const retention = 7 * 24 * time.Hour
+const defaultRetentionDays = 7
 
 // PublishDirectory moves a finished job into place. Windows cannot replace
 // an empty directory with Rename. Remove only an empty directory, never a file.
@@ -33,6 +33,64 @@ func PublishDirectory(stage, output string) error {
 		return err
 	}
 	return os.Rename(stage, output)
+}
+
+var ErrRetentionChanged = errors.New("保留天数已更改，请重新确认清理范围")
+
+type ArtifactSettings struct {
+	RetentionDays int `json:"retentionDays"`
+}
+
+func (v ArtifactSettings) Valid() bool {
+	return v.RetentionDays == 1 || v.RetentionDays == 7 || v.RetentionDays == 30
+}
+
+func (m *Manager) ArtifactSettings() ArtifactSettings {
+	m.cleanupMu.Lock()
+	defer m.cleanupMu.Unlock()
+	return m.artifactSettings
+}
+
+func (m *Manager) SetArtifactSettings(v ArtifactSettings) error {
+	if !v.Valid() {
+		return errors.New("保留天数可选 1、7 或 30 天")
+	}
+	m.cleanupMu.Lock()
+	defer m.cleanupMu.Unlock()
+	if m.cfg.DataDir != "" {
+		path := filepath.Join(m.cfg.DataDir, "artifact-settings.json")
+		data, err := json.Marshal(v)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(path+".tmp", data, 0600); err != nil {
+			return err
+		}
+		if err := os.Rename(path+".tmp", path); err != nil {
+			return err
+		}
+	}
+	m.artifactSettings = v
+	return nil
+}
+
+func (m *Manager) loadArtifactSettings() error {
+	data, err := os.ReadFile(filepath.Join(m.cfg.DataDir, "artifact-settings.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var v ArtifactSettings
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	if !v.Valid() {
+		return errors.New("产物保留天数设置无效")
+	}
+	m.artifactSettings = v
+	return nil
 }
 
 type artifactFile struct {
@@ -112,16 +170,19 @@ func (m *Manager) recordArtifacts(id string, spec Spec, frames []string) error {
 	return os.WriteFile(path, data, 0600)
 }
 
-// CleanupArtifacts takes the same output reservation as submission while removing files.
-func (m *Manager) CleanupArtifacts(expiredOnly bool) (result CleanupResult, err error) {
+// CleanupArtifacts applies the saved policy. A nonzero confirmation pins the period shown in the dialog.
+func (m *Manager) CleanupArtifacts(confirmedDays int) (result CleanupResult, err error) {
 	m.cleanupMu.Lock()
 	defer m.cleanupMu.Unlock()
+	if confirmedDays != 0 && confirmedDays != m.artifactSettings.RetentionDays {
+		return result, ErrRetentionChanged
+	}
 	if m.cfg.DataDir == "" {
 		return result, nil
 	}
-	cutoff := m.cfg.Now().Add(-retention)
+	cutoff := m.cfg.Now().Add(-time.Duration(m.artifactSettings.RetentionDays) * 24 * time.Hour)
 	for _, job := range m.List() {
-		if job.State != StateSucceeded || job.FinishedAt == nil || expiredOnly && !job.FinishedAt.Before(cutoff) {
+		if !job.State.Terminal() || job.FinishedAt == nil || !job.FinishedAt.Before(cutoff) {
 			continue
 		}
 		path := m.manifestPath(job.ID)
@@ -159,7 +220,7 @@ func (m *Manager) CleanupArtifacts(expiredOnly bool) (result CleanupResult, err 
 				break
 			}
 			newerOutput := r.job.CreatedAt.After(*job.FinishedAt) && pathsOverlap(actual, s.Output)
-			if newerOutput && (s.Type != VideoFrames || expiredOnly && r.job.FinishedAt != nil && !r.job.FinishedAt.Before(cutoff)) {
+			if newerOutput && (s.Type != VideoFrames || r.job.FinishedAt != nil && !r.job.FinishedAt.Before(cutoff)) {
 				busy = true
 				break
 			}
@@ -194,7 +255,10 @@ func (m *Manager) CleanupArtifacts(expiredOnly bool) (result CleanupResult, err 
 }
 
 func overlapsJob(output string, s Spec) bool {
-	for _, path := range []string{s.Input, s.Output} {
+	for _, path := range []string{s.Input, s.Output, s.OrthophotoOutput} {
+		if path == "" {
+			continue
+		}
 		real, err := resolveOutputPath(path)
 		if err != nil || pathsOverlap(output, real) {
 			return true
@@ -258,7 +322,7 @@ func (m *Manager) RunArtifactCleanup(ctx context.Context) {
 	ticker := time.NewTicker(24 * time.Hour)
 	defer ticker.Stop()
 	for {
-		if _, err := m.CleanupArtifacts(true); err != nil {
+		if _, err := m.CleanupArtifacts(0); err != nil {
 			log.Printf("定时清理产物失败：%v", err)
 		}
 		select {

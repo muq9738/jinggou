@@ -16,16 +16,21 @@ import (
 	"sync"
 	"time"
 
+	"github.com/muq9738/jinggou/app/internal/gaussian"
 	"github.com/muq9738/jinggou/app/internal/jobs"
 	"github.com/muq9738/jinggou/app/internal/process"
 	"github.com/muq9738/jinggou/app/internal/videoframes"
 )
 
 type Exec struct {
-	FFmpeg   string
-	Binary   string
-	once     sync.Once
-	features Features
+	FFmpeg     string
+	Binary     string
+	DataDir    string
+	AppVersion string
+	once       sync.Once
+	mu         sync.RWMutex
+	features   Features
+	gaussian   gaussian.Runtime
 }
 
 type Defaults struct {
@@ -42,22 +47,30 @@ type Defaults struct {
 }
 
 type Features struct {
-	Path            string   `json:"path"`
-	Available       bool     `json:"available"`
-	JSONEvents      bool     `json:"jsonEvents"`
-	CancelFile      bool     `json:"cancelFile"`
-	PauseResume     bool     `json:"pauseResume"`
-	Preview         bool     `json:"preview"`
-	RebuildTop      bool     `json:"rebuildTop"`
-	TopSealDistance bool     `json:"topSealDistance"`
-	GeometryFormats []string `json:"geometryFormats"`
-	TextureFormats  []string `json:"textureFormats"`
-	EmbedTextures   bool     `json:"embedTextures"`
-	PhotoParams     bool     `json:"photoParams,omitempty"`
-	ProtocolVersion int      `json:"protocolVersion"`
-	Version         string   `json:"version"`
-	Defaults        Defaults `json:"defaults"`
-	Detail          string   `json:"detail,omitempty"`
+	Path                 string   `json:"path"`
+	Available            bool     `json:"available"`
+	JSONEvents           bool     `json:"jsonEvents"`
+	CancelFile           bool     `json:"cancelFile"`
+	PauseResume          bool     `json:"pauseResume"`
+	Preview              bool     `json:"preview"`
+	RebuildTop           bool     `json:"rebuildTop"`
+	TopSealDistance      bool     `json:"topSealDistance"`
+	GeometryFormats      []string `json:"geometryFormats"`
+	TextureFormats       []string `json:"textureFormats"`
+	EmbedTextures        bool     `json:"embedTextures"`
+	PhotoParams          bool     `json:"photoParams,omitempty"`
+	GaussianAvailable    bool     `json:"-"`
+	GaussianError        string   `json:"-"`
+	GaussianEngines      []string `json:"-"`
+	GaussianMeshError    string   `json:"-"`
+	GaussianCUDAError    string   `json:"-"`
+	GaussianOpenMVSError string   `json:"-"`
+	SemanticAvailable    bool     `json:"semanticAvailable,omitempty"`
+	SemanticError        string   `json:"semanticError,omitempty"`
+	ProtocolVersion      int      `json:"protocolVersion"`
+	Version              string   `json:"version"`
+	Defaults             Defaults `json:"defaults"`
+	Detail               string   `json:"detail,omitempty"`
 }
 
 // Resolve 显式覆盖用于开发；正式包只在自身资源中查找，不回退到开发机 PATH。
@@ -146,9 +159,55 @@ func (e *Exec) Features() Features {
 		}
 		capability.Path = path
 		capability.Available = true
+		e.mu.Lock()
 		e.features = capability
+		e.refreshGaussianLocked()
+		e.mu.Unlock()
 	})
+	e.mu.RLock()
+	defer e.mu.RUnlock()
 	return e.features
+}
+
+func (e *Exec) refreshGaussianLocked() {
+	if !e.features.Available {
+		return
+	}
+	binDir := filepath.Dir(e.features.Path)
+	rt, err := gaussian.DiscoverWithOptions(binDir, e.DataDir, nil)
+	rt.Converter = e.features.Path
+	rt.AppVersion = e.AppVersion
+	rt.FFmpeg = e.FFmpeg
+	rt.BinDir = binDir
+	rt.DataDir = e.DataDir
+	e.gaussian = rt
+	e.features.GaussianEngines = rt.Engines()
+	e.features.GaussianMeshError = rt.MeshError()
+	e.features.GaussianCUDAError = rt.CUDAError()
+	e.features.GaussianOpenMVSError = rt.OpenMVSError()
+	if err != nil {
+		e.features.GaussianAvailable = false
+		e.features.GaussianError = err.Error()
+	} else {
+		e.features.GaussianAvailable = true
+		e.features.GaussianError = ""
+	}
+	if _, semErr := gaussian.DiscoverSemantic(context.Background(), binDir, e.DataDir, nil); semErr != nil {
+		e.features.SemanticAvailable = false
+		e.features.SemanticError = semErr.Error()
+	} else {
+		e.features.SemanticAvailable = true
+		e.features.SemanticError = ""
+	}
+}
+
+// ReloadGaussian re-probes external photo reconstruction components without
+// restarting the application.
+func (e *Exec) ReloadGaussian() {
+	e.Features()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.refreshGaussianLocked()
 }
 
 // SupportsPauseResume 只有 native 明确声明能力且通过既有协议检查时才为真。
@@ -190,6 +249,25 @@ func (e *Exec) extractVideo(ctx context.Context, spec jobs.Spec, control jobs.Co
 }
 
 func (e *Exec) Convert(ctx context.Context, spec jobs.Spec, control jobs.Control, sink jobs.Sink) (jobs.Result, error) {
+	if spec.Type == jobs.Gaussian {
+		features := e.Features()
+		e.mu.RLock()
+		rt := e.gaussian
+		e.mu.RUnlock()
+		if spec.GaussianEngine == jobs.GaussianSemantic {
+			if !features.SemanticAvailable {
+				return jobs.Result{ExitCode: 1}, errors.New(features.SemanticError)
+			}
+			return rt.RunSemanticJob(ctx, spec, sink)
+		}
+		if !features.GaussianAvailable {
+			return jobs.Result{ExitCode: 1}, errors.New(features.GaussianError)
+		}
+		if spec.SemanticAnalysis && !features.SemanticAvailable {
+			return jobs.Result{ExitCode: 1}, errors.New("三维语义分割环境不可用：" + features.SemanticError)
+		}
+		return rt.Reconstruct(ctx, spec, sink)
+	}
 	if spec.Type == jobs.PhotoParams {
 		return e.photoParams(ctx, spec, sink)
 	}
@@ -486,6 +564,8 @@ func (c *collector) scanStdout(reader io.Reader) {
 	}
 	if err := scanner.Err(); err != nil {
 		c.err = fmt.Errorf("读取 native 事件失败：%w", err)
+		// 继续排空管道：否则 native 写满管道后阻塞，任务永远等不到退出。
+		io.Copy(io.Discard, reader)
 	}
 }
 
@@ -512,5 +592,6 @@ func (c *collector) scanStderr(reader io.Reader) {
 	}
 	if err := scanner.Err(); err != nil {
 		c.sink.Log("warn", "读取 native 日志失败："+err.Error())
+		io.Copy(io.Discard, reader)
 	}
 }

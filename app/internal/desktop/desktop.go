@@ -107,7 +107,7 @@ func RunWithPicker(ctx context.Context, options Options, picker *Picker) error {
 		return errors.New("desktop: 需要页面地址")
 	}
 	if strings.TrimSpace(options.Title) == "" {
-		options.Title = AppName
+		options.Title = "JingGou Studio"
 	}
 	if options.DataDir != "" {
 		mygo.App.SetWindowStateStore(NewFileWindowStateStore(options.DataDir))
@@ -328,16 +328,41 @@ func RunWithPicker(ctx context.Context, options Options, picker *Picker) error {
 
 	mygo.App.WhenReady(func() {
 		startHidden := options.StartHidden || mygo.App.WasOpenedAtLogin()
-		window := mygo.NewWindow(mygo.WindowOptions{
-			Title:     options.Title,
-			URL:       options.URL,
-			Width:     1360,
-			Height:    880,
-			MinWidth:  980,
-			MinHeight: 640,
-			StateKey:  "main",
-			Hidden:    startHidden,
-		})
+		winOpts := mygo.WindowOptions{
+			Title:                  options.Title,
+			URL:                    options.URL,
+			Width:                  1400,
+			Height:                 900,
+			MinWidth:               1020,
+			MinHeight:              660,
+			StateKey:               "main",
+			Hidden:                 true,
+			TitleBarStyle:          mygo.TitleBarHiddenInset,
+			BackgroundColor:        "light-dark(#f2f4f8, #0b0e14)",
+			ConsumeActivationClick: true,
+		}
+		if runtime.GOOS == "darwin" {
+			winOpts.Transparent = true
+			winOpts.Vibrancy = mygo.VibrancyUnderWindow
+		}
+		window := mygo.NewWindow(winOpts)
+		if !startHidden {
+			var showOnce sync.Once
+			reveal := func() {
+				showOnce.Do(func() {
+					if window.IsDestroyed() {
+						return
+					}
+					if window.IsMinimized() {
+						window.Restore()
+					}
+					window.Show()
+					window.Focus()
+				})
+			}
+			window.OnReadyToShow(reveal)
+			time.AfterFunc(600*time.Millisecond, reveal)
+		}
 		mu.Lock()
 		mainWindow = window
 		mu.Unlock()

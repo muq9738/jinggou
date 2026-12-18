@@ -115,9 +115,9 @@ func TestNotificationForJob(t *testing.T) {
 	title, body, ok := NotificationForJob(jobs.Job{
 		ID:    "j1",
 		State: jobs.StateSucceeded,
-		Spec:  jobs.Spec{Type: jobs.VideoFrames, Name: "航拍抽帧任务"},
+		Spec:  jobs.Spec{Type: jobs.Gaussian, Name: "红房子航拍"},
 	})
-	if !ok || title != "JingGou · 视频抽帧已完成" || body != "航拍抽帧任务" {
+	if !ok || title != "JingGou · 照片建模已完成" || body != "红房子航拍" {
 		t.Fatalf("succeeded notification = (%q, %q, %v)", title, body, ok)
 	}
 

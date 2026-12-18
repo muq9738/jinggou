@@ -4,11 +4,21 @@ const C = Cesium;
 const TOP_PITCH = -Math.PI / 2 + C.Math.toRadians(0.6);
 const ROTATE_TRIGGER_PX = 5;
 
+// Perspective distance in sphere radii. The limiting axis changes on a tall
+// viewport. Leave a small border even at a tangent to the visible sphere.
+export function framingRange(frustum, nominal) {
+  const { fovy, aspectRatio } = frustum;
+  if (!(Number.isFinite(fovy) && fovy > 0 && fovy < Math.PI &&
+        Number.isFinite(aspectRatio) && aspectRatio > 0)) return nominal;
+  const half = Math.atan(Math.tan(fovy / 2) * Math.min(1, aspectRatio));
+  return Math.max(nominal, 1.04 / Math.sin(half));
+}
+
 /**
  * 与主产品一致的模型中心导航：左键绕表面旋转，右键/中键平移，滚轮朝视口中心缩放。
  * Cesium 默认控制器关闭，避免两套输入叠加造成镜头回弹。
  */
-export function installModelCamera(viewer, tileset, { onActivity = () => {} } = {}) {
+export function installModelCamera(viewer, tileset, { onActivity = () => {}, navigationSphere } = {}) {
   const scene = viewer.scene;
   const camera = viewer.camera;
   const canvas = scene.canvas;
@@ -20,7 +30,8 @@ export function installModelCamera(viewer, tileset, { onActivity = () => {} } = 
   defaults.inertiaZoom = 0;
 
   const handler = new C.ScreenSpaceEventHandler(canvas);
-  let center = C.Cartesian3.clone(tileset.boundingSphere.center);
+  const framing = navigationSphere || tileset.boundingSphere;
+  let center = C.Cartesian3.clone(framing.center);
   let rotateStart = null;
   let rotating = false;
   let panStart = null;
@@ -239,16 +250,20 @@ export function installModelCamera(viewer, tileset, { onActivity = () => {} } = 
     panning = false;
     onActivity(null);
     if (!camera.transform.equals(C.Matrix4.IDENTITY)) camera.lookAtTransform(C.Matrix4.IDENTITY);
-    const sphere = tileset.boundingSphere;
+    const sphere = view === 'all' ? tileset.boundingSphere : framing;
     const poses = {
       orbit: { pitch: -35, range: 1.75 },
       top: { pitch: -89.4, range: 1.65 },
       front: { pitch: -12, range: 1.75 },
     };
     const pose = poses[view] || poses.orbit;
-    const offset = new C.HeadingPitchRange(0, C.Math.toRadians(pose.pitch), sphere.radius * pose.range);
+    const range = navigationSphere ? framingRange(camera.frustum, pose.range) : pose.range;
+    const offset = new C.HeadingPitchRange(0, C.Math.toRadians(pose.pitch), sphere.radius * range);
     return new Promise(resolve => {
       const complete = () => {
+        // Cesium restores its default inputs just after the flight callback.
+        // Keep the custom orbit and wheel handlers as the sole input source.
+        queueMicrotask(() => { if (!destroyed) defaults.enableInputs = false; });
         center = C.Cartesian3.clone(sphere.center);
         scene.requestRender();
         resolve();

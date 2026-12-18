@@ -5,12 +5,14 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/muq9738/jinggou/app/internal/jobs"
 )
 
 var tileContentTypes = map[string]string{
+	".bin":  "application/octet-stream",
 	".glb":  "model/gltf-binary",
 	".gltf": "model/gltf+json",
 	".json": "application/json; charset=utf-8",
@@ -26,7 +28,7 @@ func (s *Server) handleTileAsset(w http.ResponseWriter, r *http.Request) {
 		writeJobError(w, err)
 		return
 	}
-	if job.Spec.Type != "" {
+	if job.Spec.Type != "" && job.Spec.Type != jobs.Gaussian {
 		writeError(w, http.StatusNotFound, "此任务没有瓦片资源")
 		return
 	}
@@ -39,7 +41,14 @@ func (s *Server) handleTileAsset(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "瓦片资源路径无效")
 		return
 	}
-	root, err := os.OpenRoot(job.Spec.Output)
+	rootDir := job.Spec.Output
+	if job.Spec.Type == jobs.Gaussian {
+		nested := filepath.Join(job.Spec.Output, "3dtiles")
+		if info, err := os.Stat(filepath.Join(nested, "tileset.json")); err == nil && info.Mode().IsRegular() {
+			rootDir = nested
+		}
+	}
+	root, err := os.OpenRoot(rootDir)
 	if err != nil {
 		writeError(w, http.StatusConflict, "输出目录不可读取")
 		return

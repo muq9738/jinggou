@@ -6,6 +6,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,11 +17,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/muq9738/jinggou/app/internal/gaussian"
 	"github.com/muq9738/jinggou/app/internal/jobs"
 	"github.com/muq9738/jinggou/app/internal/runner"
 )
@@ -44,10 +47,12 @@ type Options struct {
 	MaxParallel int
 	Desktop     bool
 	HTTPSAddr   string
-	ServiceTLS  *ServiceTLS
+	ServiceTLS      *ServiceTLS
+	GaussianRuntime *gaussian.RuntimeManager
 	// Picker 只在桌面模式下提供，用于调起系统目录选择器。
 	Picker    func(ctx context.Context) (string, error)
 	PickVideo func(context.Context) (string, error)
+	PickFile  func(ctx context.Context, title string, extensions []string) (string, error)
 	FFmpeg    string
 	// Reveal 只在桌面模式下提供，用于在文件管理器中显示输出目录。
 	Reveal func(path string) error
@@ -67,8 +72,14 @@ type runnerFeatures interface {
 type Server struct {
 	options Options
 	started time.Time
+
 	terraMu sync.Mutex
+	// eventResync 是事件流用快照校正丢弃通知的周期，测试中可缩短。
+	eventResync time.Duration
 }
+
+// eventReplayPage 是事件流每次从管理器读取的日志行数上限。
+const eventReplayPage = 5000
 
 // New 构建 Server。
 func New(options Options) (*Server, error) {
@@ -78,7 +89,8 @@ func New(options Options) (*Server, error) {
 	if options.Version == "" {
 		options.Version = "0.1.0"
 	}
-	return &Server{options: options, started: time.Now()}, nil
+	s := &Server{options: options, started: time.Now()}
+	return s, nil
 }
 
 // Handler 返回完整路由。
@@ -87,14 +99,53 @@ func (s *Server) Handler() http.Handler {
 	if s.options.ServiceTLS != nil {
 		s.options.ServiceTLS.routes(mux)
 	}
+	s.gaussianRuntimeRoutes(mux)
 	mux.HandleFunc("GET /api/health", s.handleHealth)
 	mux.HandleFunc("GET /api/config", s.handleConfig)
+	mux.HandleFunc("GET /api/settings/artifacts", func(w http.ResponseWriter, r *http.Request) {
+		if !LocalSettingsRequest(r) {
+			writeError(w, http.StatusForbidden, "请从本机设置页面读取清理设置")
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, s.options.Manager.ArtifactSettings())
+	})
+	mux.HandleFunc("PUT /api/settings/artifacts", func(w http.ResponseWriter, r *http.Request) {
+		if !LocalSettingsRequest(r) {
+			writeError(w, http.StatusForbidden, "请从本机设置页面修改清理设置")
+			return
+		}
+		var v jobs.ArtifactSettings
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&v); err != nil || !v.Valid() {
+			writeError(w, http.StatusBadRequest, "保留天数可选 1、7 或 30 天")
+			return
+		}
+		if err := s.options.Manager.SetArtifactSettings(v); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, v)
+	})
 	mux.HandleFunc("POST /api/artifacts/cleanup", func(w http.ResponseWriter, r *http.Request) {
 		if !LocalSettingsRequest(r) {
 			writeError(w, http.StatusForbidden, "请从本机设置页面清理产物")
 			return
 		}
-		result, err := s.options.Manager.CleanupArtifacts(false)
+		var v *jobs.ArtifactSettings
+		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&v)
+		if err != nil && !errors.Is(err, io.EOF) || v != nil && !v.Valid() {
+			writeError(w, http.StatusBadRequest, "清理范围无效")
+			return
+		}
+		days := 0 // Requests from older local clients use the saved policy.
+		if v != nil {
+			days = v.RetentionDays
+		}
+		result, err := s.options.Manager.CleanupArtifacts(days)
+		if errors.Is(err, jobs.ErrRetentionChanged) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, fmt.Sprintf("已清理 %d 个文件，清理时发生错误：%v", result.Files, err))
 			return
@@ -107,7 +158,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/video/pick", s.handleVideoPick)
 	mux.HandleFunc("POST /api/video/preview", s.handleVideoPreview)
 	mux.HandleFunc("POST /api/pick-directory", s.handlePickDirectory)
-	for _, scope := range []string{"", jobs.Conversions, jobs.VideoFrames, jobs.PhotoParams} {
+	mux.HandleFunc("POST /api/pick-file", s.handlePickFile)
+	for _, scope := range []string{"", jobs.Conversions, jobs.VideoFrames, jobs.PhotoParams, jobs.Gaussian} {
 		s.jobRoutes(mux, scope)
 	}
 	mux.HandleFunc("POST /api/conversions/task/create", func(w http.ResponseWriter, r *http.Request) {
@@ -115,6 +167,7 @@ func (s *Server) Handler() http.Handler {
 		s.handleCompatCreateTask(w, r)
 	})
 	mux.HandleFunc("POST /task/create", s.handleCompatCreateTask)
+	mux.HandleFunc("POST /api/terra/reconstruction", s.handleTerraReconstruction)
 	mux.Handle("GET /", s.staticHandler())
 	return s.authenticate(mux)
 }
@@ -128,7 +181,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			if presented == "" {
 				presented = r.URL.Query().Get("token")
 			}
-			if presented != s.options.Token {
+			if subtle.ConstantTimeCompare([]byte(presented), []byte(s.options.Token)) != 1 {
 				writeError(w, http.StatusUnauthorized, "缺少或错误的访问令牌")
 				return
 			}
@@ -186,21 +239,32 @@ func (s *Server) httpsAddress() string {
 }
 
 func (s *Server) handleConfig(w http.ResponseWriter, _ *http.Request) {
+	features := s.options.Runner.Features()
 	payload := map[string]any{
-		"version":              s.options.Version,
-		"desktop":              s.options.Desktop,
-		"httpsAddr":            s.httpsAddress(),
-		"updaterAvailable":     s.options.CheckUpdates != nil,
-		"videoAvailable":       s.options.FFmpeg != "",
-		"videoPickerAvailable": s.options.PickVideo != nil,
-		"pickerAvailable":      s.options.Picker != nil,
-		"revealAvailable":      s.options.Reveal != nil,
-		"openLogsAvailable":    s.options.Reveal != nil && s.logDir() != "",
-		"queueLimits":          s.options.Manager.QueueLimits(),
+		"gaussianAvailable":        features.GaussianAvailable,
+		"gaussianError":            features.GaussianError,
+		"gaussianEngines":          features.GaussianEngines,
+		"gaussianMeshError":        features.GaussianMeshError,
+		"gaussianCUDAError":        features.GaussianCUDAError,
+		"gaussianOpenMVSError":     features.GaussianOpenMVSError,
+		"gaussianRuntimeAvailable": s.options.GaussianRuntime != nil,
+		"semanticAvailable":        s.isSemanticReady(context.Background()),
+		"semanticError":            features.SemanticError,
+		"version":                  s.options.Version,
+		"desktop":                  s.options.Desktop,
+		"httpsAddr":                s.httpsAddress(),
+		"updaterAvailable":         s.options.CheckUpdates != nil,
+		"videoAvailable":           s.options.FFmpeg != "",
+		"videoPickerAvailable":     s.options.PickVideo != nil,
+		"filePickerAvailable":      s.options.PickFile != nil,
+		"pickerAvailable":          s.options.Picker != nil,
+		"revealAvailable":          s.options.Reveal != nil,
+		"openLogsAvailable":        s.options.Reveal != nil && s.logDir() != "",
+		"queueLimits":              s.options.Manager.QueueLimits(),
 		"conversionDefaults":   s.options.Manager.ConversionDefaults(),
 		"maxParallel":          s.options.MaxParallel,
 		"dataDir":              s.options.DataDir,
-		"sidecar":              s.options.Runner.Features(),
+		"sidecar":              features,
 	}
 	if s.options.UpdaterStatus != nil {
 		payload["updater"] = s.options.UpdaterStatus()
@@ -363,6 +427,58 @@ func (s *Server) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) submit(spec jobs.Spec) (jobs.Job, error) {
+	if spec.Type == jobs.Gaussian {
+		features := s.options.Runner.Features()
+		if spec.GaussianEngine == jobs.GaussianSemantic {
+			if !s.isSemanticReady(context.Background()) {
+				msg := features.SemanticError
+				if msg == "" {
+					msg = "三维语义分割环境未就绪，请在引擎管理中配置"
+				}
+				return jobs.Job{}, fmt.Errorf("三维语义分割不可用：%s", msg)
+			}
+			return s.options.Manager.Submit(spec)
+		}
+		if !features.GaussianAvailable {
+			return jobs.Job{}, fmt.Errorf("照片建模不可用：%s", features.GaussianError)
+		}
+		if spec.SemanticAnalysis && !s.isSemanticReady(context.Background()) {
+			msg := features.SemanticError
+			if msg == "" {
+				msg = "三维语义分割环境未就绪"
+			}
+			return jobs.Job{}, fmt.Errorf("三维语义分割不可用：%s", msg)
+		}
+		// Persist the selected engine with the request, including automatic choices.
+		// A restored task must not run a different algorithm after a runtime change.
+		if spec.GaussianEngine == "" && len(features.GaussianEngines) > 0 {
+			spec.GaussianEngine = features.GaussianEngines[0]
+			// Preserve older clients sending a Brush preset without an engine.
+			if spec.DisableTerrain || (spec.GaussianEngine == jobs.GaussianOpenMVS && spec.Quality != "" && spec.Quality != "full") {
+				spec.GaussianEngine = jobs.GaussianBrush
+			}
+		}
+		if spec.GaussianEngine != "" && !slices.Contains(features.GaussianEngines, spec.GaussianEngine) {
+			if spec.GaussianEngine == jobs.GaussianMesh && features.GaussianMeshError != "" {
+				return jobs.Job{}, errors.New(features.GaussianMeshError)
+			}
+			if spec.GaussianEngine == jobs.GaussianOpenMVS && features.GaussianOpenMVSError != "" {
+				return jobs.Job{}, errors.New(features.GaussianOpenMVSError)
+			}
+			if spec.GaussianEngine == jobs.GaussianCUDA && features.GaussianCUDAError != "" {
+				return jobs.Job{}, errors.New(features.GaussianCUDAError)
+			}
+			return jobs.Job{}, errors.New("所选照片建模引擎不可用，请检查本机安装")
+		}
+		if strings.EqualFold(filepath.Ext(strings.TrimSpace(spec.Input)), ".mp4") {
+			if spec.GaussianEngine != jobs.GaussianMesh {
+				return jobs.Job{}, errors.New("MP4 视频直通建模仅支持实景网格（mesh）引擎")
+			}
+			if s.options.FFmpeg == "" {
+				return jobs.Job{}, errors.New("MP4 视频直通建模需要随包 FFmpeg")
+			}
+		}
+	}
 	if spec.Type == jobs.PhotoParams && !s.options.Runner.Features().PhotoParams {
 		return jobs.Job{}, errors.New("当前转换器不支持图片补参")
 	}
@@ -481,17 +597,29 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		flusher.Flush()
 		return true
 	}
-	lines, _, err := s.options.Manager.Logs(id, after, 5000)
-	if err != nil {
-		return
-	}
 	lastLine := after
-	for i := range lines {
-		line := lines[i]
-		if !send("log", jobs.Notification{Kind: "log", Sequence: line.Seq, Job: job, Line: &line}) {
-			return
+	// backfill 补发 lastLine 之后仍在内存中的全部日志：初始回放可能超过单页上限，
+	// 订阅者落后时管理器也会丢弃通知，按序号补齐后客户端不会缺行。
+	backfill := func() bool {
+		for {
+			lines, _, err := s.options.Manager.Logs(id, lastLine, eventReplayPage)
+			if err != nil {
+				return false
+			}
+			for i := range lines {
+				line := lines[i]
+				if !send("log", jobs.Notification{Kind: "log", Sequence: line.Seq, Job: job, Line: &line}) {
+					return false
+				}
+				lastLine = line.Seq
+			}
+			if len(lines) < eventReplayPage {
+				return true
+			}
 		}
-		lastLine = line.Seq
+	}
+	if !backfill() {
+		return
 	}
 	if !send("state", jobs.Notification{Kind: "state", Sequence: job.Sequence, Job: job}) {
 		return
@@ -499,17 +627,44 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	if job.State.Terminal() {
 		return
 	}
-	heartbeat := time.NewTicker(15 * time.Second)
-	defer heartbeat.Stop()
+	// resync 用任务快照校正被丢弃的状态通知，保证终态一定送达并结束事件流。
+	resync := func() (bool, bool) {
+		current, err := s.options.Manager.Get(id)
+		if err != nil || !backfill() {
+			return false, true
+		}
+		if current.State == job.State {
+			return true, false
+		}
+		job = current
+		if !send("state", jobs.Notification{Kind: "state", Sequence: current.Sequence, Job: current}) {
+			return false, true
+		}
+		return true, current.State.Terminal()
+	}
+	interval := s.eventResync
+	if interval <= 0 {
+		interval = 3 * time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	lastWrite := time.Now()
 	for {
 		select {
 		case <-r.Context().Done():
 			return
-		case <-heartbeat.C:
-			if _, err := fmt.Fprint(w, ": heartbeat\n\n"); err != nil {
+		case <-ticker.C:
+			ok, done := resync()
+			if !ok || done {
 				return
 			}
-			flusher.Flush()
+			if time.Since(lastWrite) >= 15*time.Second {
+				if _, err := fmt.Fprint(w, ": heartbeat\n\n"); err != nil {
+					return
+				}
+				flusher.Flush()
+				lastWrite = time.Now()
+			}
 		case notification := <-channel:
 			// 初始回放期间缓冲的旧状态不应覆盖较新的快照；日志单独按行去重。
 			if notification.Kind == "state" && notification.Sequence <= job.Sequence {
@@ -522,11 +677,20 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 				if notification.Line.Seq <= lastLine {
 					continue
 				}
+				if notification.Line.Seq > lastLine+1 {
+					// 中间有行被丢弃：从管理器补齐（含本行）。
+					if !backfill() {
+						return
+					}
+					lastWrite = time.Now()
+					continue
+				}
 				lastLine = notification.Line.Seq
 			}
 			if !send(notification.Kind, notification) {
 				return
 			}
+			lastWrite = time.Now()
 			if notification.Kind == "state" {
 				job = notification.Job
 			}

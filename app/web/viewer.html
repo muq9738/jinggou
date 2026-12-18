@@ -1,70 +1,263 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-stage-tone="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>模型预览 · 景构</title>
+<title>3D Studio Viewport · JingGou</title>
 <link rel="stylesheet" href="/vendor/cesium/Widgets/widgets.css">
 <link rel="stylesheet" href="/viewer.css">
 <script>window.CESIUM_BASE_URL = '/vendor/cesium/';</script>
 </head>
 <body>
-<header class="viewer-bar">
-  <button id="close" class="back" type="button" title="返回任务（Esc）">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m14 6-6 6 6 6M8 12h11"/></svg>
-    <span>返回任务</span>
-  </button>
-  <span class="bar-divider" aria-hidden="true"></span>
-  <div class="model-name">
-    <strong>模型预览</strong>
-    <span id="job-name">正在读取任务</span>
-  </div>
-  <nav class="view-switch" aria-label="相机视角">
-    <button type="button" data-view="orbit" class="active" aria-pressed="true" disabled>透视</button>
-    <button type="button" data-view="top" aria-pressed="false" disabled>俯视</button>
-    <button type="button" data-view="front" aria-pressed="false" disabled>正视</button>
-  </nav>
-  <div class="viewer-actions">
-    <label class="quality" for="quality" title="调整模型细节等级">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m12 3 8 4-8 4-8-4 8-4Zm-8 9 8 4 8-4M4 17l8 4 8-4"/></svg>
-      <select id="quality" aria-label="画质">
-        <option value="24">流畅</option>
-        <option value="16" selected>均衡</option>
-        <option value="8">精细</option>
-      </select>
-    </label>
-    <button id="fit" class="icon-button" type="button" disabled title="适应模型（H）" aria-label="适应模型">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/></svg>
-    </button>
-    <button id="fullscreen" class="icon-button" type="button" title="全屏（F）" aria-label="全屏">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg>
-    </button>
-  </div>
-</header>
 <main id="viewport">
-  <div id="cesium" aria-label="可交互三维模型"></div>
+  <div id="cesium" aria-label="Interactive 3D Viewport"></div>
+  <div class="stage-vignette" aria-hidden="true"></div>
+
+  <header class="viewer-hud">
+    <div class="hud-capsule hud-left">
+      <button id="close" class="hud-btn hud-back" type="button" data-i18n-title="viewer.back" title="返回工作台">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="m14 6-6 6 6 6M8 12h11"/></svg>
+        <span data-i18n="viewer.back">返回工作台</span>
+      </button>
+      <span class="hud-sep" aria-hidden="true"></span>
+      <div class="model-name">
+        <strong data-i18n="viewer.modeFaithful">保真模型</strong>
+        <span id="job-name">…</span>
+      </div>
+      <span class="hud-sep" aria-hidden="true"></span>
+      <div id="stats" class="stats" aria-live="polite">
+        <span class="load-state"><i class="status-dot"></i><b id="load-state" data-i18n="viewer.state.init">初始化</b></span>
+        <span><span data-i18n="viewer.tiles">瓦片</span> <b id="selected">0</b></span>
+        <span><span id="geometry-label" data-i18n="viewer.triangles">三角面</span> <b id="triangles">0</b></span>
+      </div>
+    </div>
+
+    <div class="hud-capsule hud-right">
+      <nav class="view-switch" aria-label="Camera Views">
+        <button type="button" data-view="orbit" class="active" aria-pressed="true" disabled data-i18n="viewer.viewOrbit">透视</button>
+        <button type="button" data-view="top" aria-pressed="false" disabled data-i18n="viewer.viewTop">俯视</button>
+        <button type="button" data-view="front" aria-pressed="false" disabled data-i18n="viewer.viewFront">正视</button>
+      </nav>
+      <span class="hud-sep" aria-hidden="true"></span>
+      <div id="stage-picker" class="stage-picker" role="group" data-i18n-title="viewer.backdrop" title="画布环境">
+        <button type="button" class="stage-swatch active" data-stage="obsidian" data-i18n-title="viewer.bg.obsidian" title="曜石黑"><i style="background:#0c1018"></i></button>
+        <button type="button" class="stage-swatch" data-stage="twilight" data-i18n-title="viewer.bg.twilight" title="暮蓝灰"><i style="background:#161e2e"></i></button>
+        <button type="button" class="stage-swatch" data-stage="porcelain" data-i18n-title="viewer.bg.porcelain" title="瓷白"><i style="background:#eef2f7"></i></button>
+      </div>
+      <label class="quality" for="quality" data-i18n-title="viewer.quality" title="精细度">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="m12 3 8 4-8 4-8-4 8-4Zm-8 9 8 4 8-4M4 17l8 4 8-4"/></svg>
+        <select id="quality" aria-label="Quality">
+          <option value="24">Fast (24)</option>
+          <option value="16" selected>Balanced (16)</option>
+          <option value="8">Fine (8)</option>
+        </select>
+      </label>
+      <button id="semantic-toggle" class="hud-btn semantic-toggle" type="button" hidden aria-pressed="false" data-i18n-title="sem.studioTitle" title="智能解译工作台">
+        <i class="sem-ready-dot" aria-hidden="true"></i>
+        <span data-i18n="viewer.semantic">三维语义</span>
+      </button>
+      <button id="measure" class="hud-btn measure-button" type="button" disabled aria-pressed="false" data-i18n="viewer.measure">实景测距</button>
+      <button id="fit" class="hud-icon-btn" type="button" disabled data-i18n-title="viewer.fit" title="居中复位 (H)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/></svg>
+      </button>
+      <button id="fullscreen" class="hud-icon-btn" type="button" data-i18n-title="viewer.fullscreen" title="全屏 (F)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg>
+      </button>
+    </div>
+  </header>
+
   <div id="loading" class="loading" role="status" aria-live="polite">
     <div class="loading-card">
       <span class="spinner" aria-hidden="true"></span>
-      <strong>正在准备模型</strong>
-      <span id="loading-detail">读取 tileset.json</span>
+      <strong data-i18n="viewer.loadingTitle">正在载入三维场景</strong>
+      <span id="loading-detail" data-i18n="viewer.loadingDetail">读取 tileset.json</span>
       <span class="loading-track" aria-hidden="true"><i id="loading-progress"></i></span>
     </div>
   </div>
+
   <div id="error" class="viewer-error" role="alert" hidden>
-    <strong>暂时无法显示模型</strong>
+    <strong data-i18n="viewer.errorTitle">未能加载三维场景</strong>
     <p id="error-message"></p>
-    <button id="retry" type="button">重新加载</button>
+    <button id="retry" type="button" data-i18n="viewer.retry">重新加载</button>
   </div>
+
   <div id="notice" class="view-notice" role="status" hidden></div>
-  <div id="orbit-reticle" class="orbit-reticle" aria-hidden="true" hidden><i></i></div>
-  <div id="stats" class="stats" aria-live="polite">
-    <span class="load-state"><i class="status-dot"></i><b id="load-state">初始化</b></span>
-    <span>瓦片 <b id="selected">0</b></span>
-    <span>三角面 <b id="triangles">0</b></span>
+
+  <div id="visual-layers" class="visual-layers-pill" hidden>
+    <span id="layer-state" aria-live="polite"></span>
+    <button id="layer-switch" type="button" disabled></button>
   </div>
+
+  <div id="orbit-reticle" class="orbit-reticle" aria-hidden="true" hidden><i></i></div>
+  <svg id="measure-svg" class="measure-svg" aria-hidden="true">
+    <line x1="0" y1="0" x2="0" y2="0" hidden></line>
+  </svg>
+  <span id="measure-point-a" class="measure-point measure-point-a" aria-hidden="true">A</span>
+  <span id="measure-point-b" class="measure-point measure-point-b" aria-hidden="true">B</span>
+
+  <aside id="measure-panel" class="measure-panel" aria-live="polite" hidden>
+    <div class="measure-panel-head">
+      <strong data-i18n="viewer.measureTitle">空间两点测量</strong>
+      <button id="measure-reset" type="button" data-i18n="viewer.measureReset">清除</button>
+    </div>
+    <div class="measure-source-row"><span data-i18n="viewer.measureSourceLabel">取点表面</span><b id="measure-source">—</b></div>
+    <div id="measure-status"></div>
+    <div class="measure-distance"><span data-i18n="viewer.measureDistLabel">三维距 / 高差</span><b id="measure-value">—</b></div>
+  </aside>
+
+  <aside id="semantic-panel" class="semantic-panel" aria-label="Semantic Studio" hidden>
+    <div id="semantic-onboard" class="sem-onboard" hidden>
+      <div class="sem-head">
+        <strong data-i18n="sem.title">三维智能解译</strong>
+        <span class="sem-pill-local" data-i18n="sem.localBadge">C++20 本地离线</span>
+      </div>
+      <p class="sem-onboard-desc" data-i18n="sem.onboardDesc">无需云端上传，本机金属/CUDA 原生管线实时解译建筑、屋顶、光伏、树木与车辆，支持交互改类、划线拆分与台账导出。</p>
+      <div class="sem-onboard-box">
+        <label class="sem-field-label" for="semantic-preset" data-i18n="sem.presetLabel">解译精度档位</label>
+        <select id="semantic-preset" class="sem-select">
+          <option value="balanced" selected>Balanced (~50s · Recommended)</option>
+          <option value="detailed">Detailed Multi-View (High Edge Accuracy)</option>
+          <option value="quick">Quick Keyframe Scan (~30s)</option>
+        </select>
+        <p id="semantic-runtime-hint" class="sem-hint"></p>
+        <button id="semantic-start-btn" type="button" class="sem-primary-btn" data-i18n="sem.startBtn">开始本地智能解译</button>
+      </div>
+      <div id="semantic-progress-box" class="sem-progress-box" hidden>
+        <div class="sem-progress-head">
+          <span id="semantic-progress-stage">…</span>
+          <b id="semantic-progress-elapsed">0s</b>
+        </div>
+        <div class="sem-progress-track"><span id="semantic-progress-bar"></span></div>
+      </div>
+    </div>
+
+    <div id="semantic-studio" class="sem-studio" hidden>
+      <div class="sem-head">
+        <div class="sem-title-group">
+          <strong data-i18n="sem.studioTitle">智能解译工作台</strong>
+          <span id="semantic-coverage-pill" class="sem-pill-cov">—</span>
+        </div>
+        <div class="sem-head-actions">
+          <button id="semantic-undo-btn" type="button" class="sem-chip-btn" disabled data-i18n="sem.undo">撤销</button>
+          <button id="semantic-reset-btn" type="button" class="sem-chip-btn" disabled data-i18n="sem.reset">重置</button>
+        </div>
+      </div>
+
+      <nav class="sem-tabs" role="tablist">
+        <button type="button" role="tab" class="sem-tab active" data-sem-tab="overview" aria-selected="true" data-i18n="sem.tabOverview">场景概览</button>
+        <button type="button" role="tab" class="sem-tab" data-sem-tab="tree" aria-selected="false" data-i18n="sem.tabTree">单体对象树</button>
+        <button type="button" role="tab" class="sem-tab" data-sem-tab="export" aria-selected="false" data-i18n="sem.tabExport">台账与导出</button>
+      </nav>
+
+      <div id="sem-tab-overview" class="sem-tab-body" role="tabpanel">
+        <div id="semantic-kpi-grid" class="sem-kpi-grid"></div>
+        <div class="sem-section">
+          <div class="sem-sec-head"><span data-i18n="sem.colorMode">着色视图</span></div>
+          <div class="sem-seg" id="semantic-mode-seg" role="radiogroup">
+            <button type="button" data-mode="true-color" class="active" data-i18n="sem.modeTrue">真彩</button>
+            <button type="button" data-mode="semantic-class" data-i18n="sem.modeClass">语义</button>
+            <button type="button" data-mode="instance" data-i18n="sem.modeInst">实例</button>
+            <button type="button" data-mode="confidence" data-i18n="sem.modeConf">置信</button>
+          </div>
+          <select id="semantic-mode" hidden aria-hidden="true">
+            <option value="true-color" selected>True Color</option>
+            <option value="semantic-class">Semantic Class</option>
+            <option value="instance">Instance</option>
+            <option value="confidence">Confidence</option>
+          </select>
+        </div>
+        <div class="sem-section">
+          <div class="sem-sec-head">
+            <span data-i18n="sem.layersTitle">地物类别图层</span>
+            <div class="sem-inline-links">
+              <button id="semantic-hide-movables" type="button" class="sem-link-btn" data-i18n="sem.hideMovables">隐藏车/人</button>
+              <button id="semantic-show-all" type="button" class="sem-link-btn" data-i18n="sem.showAll">全部显示</button>
+            </div>
+          </div>
+          <div id="semantic-class-list" class="sem-class-list"></div>
+        </div>
+      </div>
+
+      <div id="sem-tab-tree" class="sem-tab-body" role="tabpanel" hidden>
+        <div class="sem-tree-toolbar">
+          <button id="semantic-pick-mode" type="button" class="sem-chip-btn" aria-pressed="false" data-i18n="sem.pickObj">点选单体</button>
+          <label class="sem-multi-label"><input id="semantic-multi-select" type="checkbox"> <span data-i18n="sem.multiSelect">多选</span></label>
+          <input id="semantic-instance-search" type="search" data-i18n-placeholder="sem.searchInstPh" placeholder="检索编号、屋顶或光伏…">
+        </div>
+        <div id="semantic-cut-banner" class="sem-cut-banner" hidden>
+          <span id="semantic-cut-hint"></span>
+          <button id="semantic-cut-cancel" type="button" class="sem-link-btn" data-i18n="dialog.cancel">取消</button>
+        </div>
+        <div id="semantic-instance-list" class="sem-instance-list"></div>
+        <div id="semantic-selection-card" class="sem-selection-card"></div>
+        <div class="sem-section sem-edit-grid">
+          <div class="sem-edit-row">
+            <select id="semantic-reclassify-class" data-i18n-aria="sem.targetClass" aria-label="Target Class"></select>
+            <button id="semantic-reclassify-btn" type="button" disabled data-i18n="sem.reclassify">重分类</button>
+          </div>
+          <div class="sem-edit-row sem-edit-two">
+            <button id="semantic-cutline-btn" type="button" disabled data-i18n="sem.cutline">两点划线切分</button>
+            <button id="semantic-merge-btn" type="button" disabled data-i18n="sem.merge">合并选中</button>
+          </div>
+          <details class="sem-more-split">
+            <summary data-i18n="sem.moreSplit">高级自动拆分</summary>
+            <div class="sem-edit-row">
+              <select id="semantic-split-method" aria-label="Split method">
+                <option value="principal_axis">Principal Axis (2 parts)</option>
+                <option value="region_growing">Region Growing</option>
+                <option value="plane">East Axis Plane</option>
+              </select>
+              <button id="semantic-split-btn" type="button" disabled data-i18n="sem.splitExec">执行拆分</button>
+            </div>
+          </details>
+        </div>
+      </div>
+
+      <div id="sem-tab-export" class="sem-tab-body" role="tabpanel" hidden>
+        <div class="sem-preset-list">
+          <div class="sem-preset-card">
+            <div class="sem-preset-info">
+              <strong data-i18n="sem.exportSurveyTitle">屋顶与设施勘测台账</strong>
+              <p data-i18n="sem.exportSurveyDesc">导出面积/高程 CSV 台账、GIS GeoJSON 矢量与 CAD DXF 图纸。</p>
+            </div>
+            <button id="semantic-export-survey" type="button" class="sem-primary-btn" data-i18n="sem.exportSurveyBtn">生成 CSV / GeoJSON / DXF</button>
+          </div>
+          <div class="sem-preset-card">
+            <div class="sem-preset-info">
+              <strong data-i18n="sem.exportCleanTitle">纯净去噪底图</strong>
+              <p data-i18n="sem.exportCleanDesc">自动剥离车辆、行人及悬浮噪点，输出干净底图资产。</p>
+            </div>
+            <button id="semantic-export-clean" type="button" class="sem-secondary-btn" data-i18n="sem.exportCleanBtn">导出纯净底图</button>
+          </div>
+          <div class="sem-preset-card">
+            <div class="sem-preset-info">
+              <strong data-i18n="sem.exportSelectedTitle">选中单体无偏资产</strong>
+              <p data-i18n="sem.exportSelectedDesc">保持场景原始局部坐标 0.0 m 偏移直出 GLB / PLY。</p>
+            </div>
+            <button id="semantic-export-selected" type="button" class="sem-secondary-btn" disabled data-i18n="sem.exportSelectedBtn">导出选中单体</button>
+          </div>
+          <div class="sem-preset-card">
+            <div class="sem-preset-info">
+              <strong data-i18n="sem.exportAllTitle">全量语义 3D Tiles 1.1</strong>
+            </div>
+            <div class="sem-preset-duo">
+              <button id="semantic-export-classes" type="button" class="sem-secondary-btn" data-i18n="sem.exportVisibleBtn">导出可见类别</button>
+              <button id="semantic-export-all" type="button" class="sem-secondary-btn" data-i18n="sem.exportAllBtn">全量导出 + 瓦片</button>
+            </div>
+          </div>
+        </div>
+        <div id="semantic-export-results" class="sem-export-results"></div>
+      </div>
+    </div>
+
+    <div id="semantic-status" class="sem-status" role="status" aria-live="polite"></div>
+  </aside>
+
   <div class="navigation-hint">
-    <span><kbd>左键</kbd> 旋转</span><i></i><span><kbd>右键</kbd> 平移</span><i></i><span><kbd>滚轮</kbd> 缩放</span><i></i><span><kbd>H</kbd> 复位</span>
+    <span><kbd data-i18n="viewer.hintLeft">左键</kbd> <span data-i18n="viewer.hintRotate">旋转</span></span><i></i>
+    <span><kbd data-i18n="viewer.hintRight">右键</kbd> <span data-i18n="viewer.hintPan">平移</span></span><i></i>
+    <span><kbd data-i18n="viewer.hintWheel">滚轮</kbd> <span data-i18n="viewer.hintZoom">缩放</span></span><i></i>
+    <span><kbd>H</kbd> <span data-i18n="viewer.hintReset">复位</span></span>
   </div>
 </main>
 <script src="/vendor/cesium/Cesium.js"></script>

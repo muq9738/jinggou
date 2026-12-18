@@ -1,3 +1,5 @@
+import { t } from './i18n.js'
+
 export function setupCertificateSettings({api, withToken, refreshDoctor}) {
   const $ = id => document.getElementById(id)
   const headers = {'X-Jinggou-Settings': '1'}
@@ -12,7 +14,7 @@ export function setupCertificateSettings({api, withToken, refreshDoctor}) {
   async function reload() {
     settings = await request()
     $('https-enabled').checked = settings.enabled
-    $('https-address').textContent = settings.address + (settings.fixed ? '（启动参数指定 HTTPS）' : '（同端口 HTTP 可用）')
+    $('https-address').textContent = settings.address + t(settings.fixed ? 'tls.fixed' : 'tls.dualPort')
     if (!$('cert-url').value) {
       const target = new URL('https://' + settings.address)
       if (['0.0.0.0', '[::]'].includes(target.hostname)) target.hostname = '127.0.0.1'
@@ -44,13 +46,13 @@ export function setupCertificateSettings({api, withToken, refreshDoctor}) {
       return
     }
     await refreshDoctor()
-    return enabled ? '已启用 HTTPS' : '已关闭 HTTPS，同端口 HTTP 仍可使用'
+    return t(enabled ? 'tls.enabled' : 'tls.disabled')
   }))
   $('cert-test').addEventListener('submit', event => {
     event.preventDefault()
     action(async () => {
       await request('/test', {method: 'POST', body: JSON.stringify({url: $('cert-url').value})})
-      return 'HTTPS 连接正常'
+      return t('tls.testOk')
     })
   })
   return () => action(async () => {settings = null; await reload()})

@@ -1,0 +1,65 @@
+// 工作空间视图路由、任务归类与过滤逻辑（实景网格与高斯泼溅独立分区）。
+
+export function resolveViewFromHash(hash) {
+  switch (String(hash || '').trim()) {
+    case '#settings': return 'settings'
+    case '#mesh': return 'mesh'
+    case '#gaussian': return 'gaussian'
+    default: return 'tasks'
+  }
+}
+
+export function isGaussianQueueJob(job) {
+  return job?.spec?.type === 'gaussian'
+}
+
+export function isSemanticJob(job) {
+  return isGaussianQueueJob(job) && job.spec?.gaussianEngine === 'semantic'
+}
+
+export function isMeshJob(job) {
+  return isGaussianQueueJob(job) && !isSemanticJob(job) && (job.spec?.gaussianEngine === 'mesh' || job.report?.engine === 'mesh' || job.report?.productType === 'mesh-3dtiles')
+}
+
+export function isGaussianOnlyJob(job) {
+  return isGaussianQueueJob(job) && !isMeshJob(job) && !isSemanticJob(job)
+}
+
+export function queueOfJob(job) {
+  return job?.spec?.type || 'conversions'
+}
+
+export function gaussianOnlyEngines(config) {
+  return (config?.gaussianEngines || []).filter(engine => engine !== 'mesh' && engine !== 'semantic')
+}
+
+export function hasMeshEngine(config) {
+  return Boolean(config?.gaussianAvailable && (config?.gaussianEngines || []).includes('mesh'))
+}
+
+export function hasGaussianOnlyEngine(config) {
+  return Boolean(config?.gaussianAvailable && gaussianOnlyEngines(config).length > 0)
+}
+
+export function jobMatchesView(job, view) {
+  if (view === 'tasks') return true
+  if (isSemanticJob(job)) return view === 'mesh' || view === 'gaussian'
+  if (view === 'mesh') return isMeshJob(job)
+  if (view === 'gaussian') return isGaussianOnlyJob(job)
+  return view === queueOfJob(job)
+}
+
+export function filterJobsForView(jobs, view) {
+  return (jobs || []).filter(job => jobMatchesView(job, view))
+}
+
+export function jobKindLabel(job, tFn) {
+  const label = (key, fallback) => (typeof tFn === 'function' ? tFn(key) : fallback)
+  if (isSemanticJob(job)) return label('kind.semantic', '三维语义')
+  if (isGaussianQueueJob(job)) return isMeshJob(job) ? label('kind.mesh', '实景网格') : label('kind.gaussian', '高斯泼溅')
+  switch (queueOfJob(job)) {
+    case 'video-frames': return label('kind.video', '视频抽帧')
+    case 'photo-params': return label('kind.photoParams', '图片补参')
+    default: return label('kind.conversion', '格式转换')
+  }
+}

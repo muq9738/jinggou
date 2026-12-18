@@ -68,6 +68,39 @@ func newTestServer(t *testing.T, options Options) (*httptest.Server, *jobs.Manag
 	return httpServer, options.Manager
 }
 
+func TestOpenLogsRequiresLocalSettingsRequest(t *testing.T) {
+	dir := t.TempDir()
+	logDir := filepath.Join(dir, "logs")
+	var revealed string
+	server, _ := newTestServer(t, Options{
+		DataDir: dir,
+		LogDir:  logDir,
+		Reveal: func(path string) error {
+			revealed = path
+			return nil
+		},
+	})
+	if status, _ := postJSON(t, server.URL+"/api/open-logs", nil); status != http.StatusForbidden {
+		t.Fatalf("缺少设置请求头，收到 %d", status)
+	}
+	status, result := postJSON(t, server.URL+"/api/open-logs", nil, "X-Jinggou-Settings", "1")
+	if status != http.StatusOK || result["path"] != logDir || revealed != logDir {
+		t.Fatalf("打开日志目录返回异常：status=%d result=%v revealed=%q", status, result, revealed)
+	}
+	resp, err := http.Get(server.URL + "/api/doctor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var doctor map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&doctor); err != nil {
+		t.Fatal(err)
+	}
+	if doctor["logDir"] != logDir {
+		t.Fatalf("doctor logDir = %v, want %q", doctor["logDir"], logDir)
+	}
+}
+
 func TestArtifactCleanupRequiresLocalSettingsRequest(t *testing.T) {
 	server, _ := newTestServer(t, Options{})
 	url := server.URL + "/api/artifacts/cleanup"
@@ -78,24 +111,30 @@ func TestArtifactCleanupRequiresLocalSettingsRequest(t *testing.T) {
 	if status != http.StatusOK || result["files"] != float64(0) {
 		t.Fatalf("空任务列表清理结果 %d %v", status, result)
 	}
-}
-
-func TestOpenLogsRequiresLocalSettingsRequest(t *testing.T) {
-	logDir := filepath.Join(t.TempDir(), "logs")
-	var opened string
-	server, _ := newTestServer(t, Options{
-		LogDir: logDir,
-		Reveal: func(path string) error {
-			opened = path
-			return nil
-		},
-	})
-	if status, _ := postJSON(t, server.URL+"/api/open-logs", nil); status != http.StatusForbidden {
-		t.Fatalf("缺少设置请求头，收到 %d", status)
+	settingsURL := server.URL + "/api/settings/artifacts"
+	if status, v := getJSON(t, settingsURL, "X-Jinggou-Settings", "1"); status != 200 || v["retentionDays"] != float64(7) {
+		t.Fatalf("default: %d %+v", status, v)
 	}
-	status, result := postJSON(t, server.URL+"/api/open-logs", nil, "X-Jinggou-Settings", "1")
-	if status != http.StatusOK || result["path"] != logDir || opened != logDir {
-		t.Fatalf("打开日志目录结果不符合预期：%d %v opened=%q", status, result, opened)
+	for _, tc := range []struct {
+		body string
+		want int
+	}{{`{"retentionDays":0}`, 400}, {`{"retentionDays":14}`, 400}, {`{"retentionDays":30}`, 200}} {
+		r, _ := http.NewRequest(http.MethodPut, settingsURL, strings.NewReader(tc.body))
+		r.Header.Set("X-Jinggou-Settings", "1")
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != tc.want {
+			t.Errorf("%s got %d", tc.body, resp.StatusCode)
+		}
+	}
+	if status, _ := postJSON(t, url, map[string]int{"retentionDays": 7}, "X-Jinggou-Settings", "1"); status != 409 {
+		t.Fatalf("stale confirmation: %d", status)
+	}
+	if status, _ := postJSON(t, url, map[string]int{"retentionDays": 30}, "X-Jinggou-Settings", "1"); status != 200 {
+		t.Fatalf("matching confirmation: %d", status)
 	}
 }
 

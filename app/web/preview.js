@@ -5,6 +5,9 @@ import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { TilesRenderer } from '3d-tiles-renderer';
 import { createRefinementTransition } from './refinement-transition.js';
+import { initI18n, applyI18n, getStagePreset, setStagePreset, onPrefsChange, t } from './i18n.js';
+
+initI18n();
 
 const parameters = new URLSearchParams(location.search);
 const jobId = parameters.get('job') || '';
@@ -201,7 +204,7 @@ function updateStatistics() {
     $('#stats').classList.add('ready');
     $('#fit').disabled = false;
     document.querySelectorAll('[data-view]').forEach(button => { button.disabled = false; });
-    $('#load-state').textContent = '已就绪';
+    $('#load-state').textContent = t('viewer.state.ready');
     fit('orbit');
   }
 }
@@ -296,12 +299,34 @@ window.__OSGB_LIGHT_PREVIEW__ = {
   },
 };
 
+function applyStageBackdrop(preset = getStagePreset()) {
+  document.documentElement.dataset.stageTone = preset.tone;
+  for (const btn of document.querySelectorAll('[data-stage]')) {
+    const active = btn.dataset.stage === preset.id;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  }
+  if (scene) {
+    scene.background = new THREE.Color(preset.hex);
+    requestRender();
+  }
+}
+
+document.querySelectorAll('[data-stage]').forEach(btn => {
+  btn.addEventListener('click', () => applyStageBackdrop(setStagePreset(btn.dataset.stage)));
+});
+
+onPrefsChange(() => {
+  applyI18n();
+  applyStageBackdrop();
+});
+
 async function start() {
   if (!jobId) { setError('预览地址缺少任务 ID，请从转换任务列表打开。'); return; }
   loadJobName();
   try {
     scene = new THREE.Scene();
-    scene.background = new THREE.Color('#dce3e5');
+    applyStageBackdrop();
     camera = new THREE.PerspectiveCamera(45, 1, 0.1, 10000);
     // 模型已平移归零，不再启用 logarithmicDepthBuffer，保留硬件 Early-Z 深度剔除；
     // 弱硬件自动关闭 MSAA 并限制像素比，降低显存与填充率压力。

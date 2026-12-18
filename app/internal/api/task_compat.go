@@ -17,12 +17,14 @@ type compatCreateRequest struct {
 }
 
 type compatTaskOptions struct {
-	Name       string             `json:"name"`
-	Type       string             `json:"type"`
-	IsPublish  bool               `json:"isPublish"`
-	InputPath  string             `json:"inputPath"`
-	OutputPath string             `json:"outputPath"`
-	Settings   compatTaskSettings `json:"settings"`
+	Name       string `json:"name"`
+	Type       string `json:"type"`
+	IsPublish  bool   `json:"isPublish"`
+	InputPath  string `json:"inputPath"`
+	OutputPath string `json:"outputPath"`
+	// OrthophotoOutputPath 让正射影像直接导出到独立目录，不与 3D Tiles 放在一起。
+	OrthophotoOutputPath string             `json:"orthophotoOutputPath"`
+	Settings             compatTaskSettings `json:"settings"`
 }
 
 type compatTaskSettings struct {
@@ -125,17 +127,18 @@ func mapCompatToSpec(opts compatTaskOptions) jobs.Spec {
 	}
 
 	return jobs.Spec{
-		Name:          strings.TrimSpace(opts.Name),
-		Input:         filepath.FromSlash(strings.TrimSpace(opts.InputPath)),
-		Output:        filepath.FromSlash(strings.TrimSpace(opts.OutputPath)),
-		Threads:       threads,
-		SRS:           strings.TrimSpace(settings.SRS),
-		Origin:        strings.TrimSpace(settings.SRSOrigin),
-		Geometry:      geometry,
-		EmbedTextures: true,
-		Preview:       preview,
-		RebuildTop:    settings.IsRebuildTop,
-		TextureFormat: textureFormat,
-		Overwrite:     overwrite,
+		Name:             strings.TrimSpace(opts.Name),
+		Input:            filepath.FromSlash(strings.TrimSpace(opts.InputPath)),
+		Output:           filepath.FromSlash(strings.TrimSpace(opts.OutputPath)),
+		OrthophotoOutput: filepath.FromSlash(strings.TrimSpace(opts.OrthophotoOutputPath)),
+		Threads:          threads,
+		SRS:              strings.TrimSpace(settings.SRS),
+		Origin:           strings.TrimSpace(settings.SRSOrigin),
+		Geometry:         geometry,
+		EmbedTextures:    true,
+		Preview:          preview,
+		RebuildTop:       settings.IsRebuildTop,
+		TextureFormat:    textureFormat,
+		Overwrite:        overwrite,
 	}
 }

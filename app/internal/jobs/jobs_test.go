@@ -118,6 +118,9 @@ func TestSubmitValidatesInputs(t *testing.T) {
 		{"输出与输入相同", Spec{Input: input, Output: input}, "不能与输入目录相同"},
 		{"输出包含输入", Spec{Input: nestedInput, Output: parent}, "不能包含输入目录"},
 		{"线程过多", Spec{Input: input, Output: filepath.Join(t.TempDir(), "out"), Threads: 100}, "线程数不能超过"},
+		{"高斯档位", Spec{Type: Gaussian, Input: input, Output: t.TempDir(), Quality: "typo"}, "高斯质量"},
+		{"高斯覆盖", Spec{Type: Gaussian, Input: input, Output: filled, Overwrite: true}, "不接受"},
+		{"高斯输出在原片内", Spec{Type: Gaussian, Input: input, Output: filepath.Join(input, "result")}, "独立"},
 	}
 	for _, test := range cases {
 		_, err := manager.Submit(test.spec)
@@ -297,6 +300,44 @@ func TestQueuedJobCanBeCanceled(t *testing.T) {
 	waitFor(t, manager, first.ID, StateSucceeded)
 	if runner.count() != 1 {
 		t.Fatalf("取消的排队任务不应执行，实际调用 %d 次", runner.count())
+	}
+}
+
+func TestTerminalJobsReleaseLogFiles(t *testing.T) {
+	input := newInput(t)
+	runner := &fakeRunner{release: make(chan struct{})}
+	manager, err := New(Config{DataDir: t.TempDir(), Runner: runner, MaxParallel: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close()
+	first, _ := manager.Submit(Spec{Input: input, Output: filepath.Join(t.TempDir(), "a")})
+	waitFor(t, manager, first.ID, StateRunning)
+	second, _ := manager.Submit(Spec{Input: input, Output: filepath.Join(t.TempDir(), "b")})
+	waitFor(t, manager, second.ID, StateQueued)
+	if err := manager.Cancel(second.ID); err != nil {
+		t.Fatal(err)
+	}
+	close(runner.release)
+	waitFor(t, manager, first.ID, StateSucceeded)
+	manager.mu.Lock()
+	defer manager.mu.Unlock()
+	for _, id := range []string{first.ID, second.ID} {
+		if manager.records[id].log != nil {
+			t.Fatalf("任务 %s 结束后仍占用日志文件", id)
+		}
+	}
+	// 终态后的补充日志仍能写入并持久化。
+	line := manager.appendLocked(manager.records[first.ID], "info", "补充日志")
+	log := manager.records[first.ID].log
+	if log == nil {
+		t.Fatal("终态后写日志应重新打开文件")
+	}
+	log.Close()
+	manager.records[first.ID].log = nil
+	persisted, err := readLogFile(filepath.Join(manager.cfg.DataDir, "logs", first.ID+".log"))
+	if err != nil || len(persisted) == 0 || persisted[len(persisted)-1].Seq != line.Seq {
+		t.Fatalf("补充日志未持久化：%v %+v", err, persisted)
 	}
 }
 
@@ -642,6 +683,18 @@ func TestInferTaskName(t *testing.T) {
 			output: `/data/Hangzhou_Station/Data/out`,
 			want:   "Hangzhou_Station",
 		},
+		{
+			name:   "外部调用照片建模跳过 photos 和 jinggou_out 提取项目名",
+			input:  `D:\DroneSurvey\downloads\survey_261209_001-prepared-68747c96c13740989fc4897f8646060d\photos`,
+			output: `D:\无人机倾斜摄影成果模型流程\PCGSPRO_1783907016\operator@example.com\survey_261209_001\models\pc\0\jinggou_out`,
+			want:   "survey_261209_001",
+		},
+		{
+			name:   "补参目录输入 + 通用输出名去除 prepared 哈希后缀",
+			input:  `D:\DroneSurvey\downloads\red-house-sample_1211-prepared-ae2375e0f91c475c9e1b69c4e7ca3d25\photos`,
+			output: `D:\out\mesh`,
+			want:   "red-house-sample_1211",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -649,5 +702,54 @@ func TestInferTaskName(t *testing.T) {
 				t.Fatalf("InferTaskName(%q, %q) = %q, want %q", tc.input, tc.output, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestBalancedGaussianPreservesTerrainChoice(t *testing.T) {
+	spec := Spec{Type: Gaussian, Quality: "balanced", DisableTerrain: true, Input: t.TempDir(), Output: t.TempDir()}
+	got, err := normalize(spec)
+	if err != nil || got.Quality != spec.Quality || !got.DisableTerrain {
+		t.Fatalf("invalid normalized photo job: %+v, %v", got, err)
+	}
+	spec.Type, spec.Quality = PhotoParams, ""
+	if _, err = normalize(spec); err == nil {
+		t.Fatal("other tools must reject Gaussian terrain options")
+	}
+}
+
+func TestMeshAcceptsMP4AndTextureEnhanceOptions(t *testing.T) {
+	mp4 := filepath.Join(t.TempDir(), "DJI_0037.MP4")
+	if err := os.WriteFile(mp4, []byte("mp4"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := normalize(Spec{
+		Type:           Gaussian,
+		GaussianEngine: GaussianMesh,
+		TextureEnhance: TextureEnhanceUpscale,
+		Input:          mp4,
+		Output:         filepath.Join(t.TempDir(), "out"),
+	})
+	if err != nil {
+		t.Fatalf("mesh MP4 spec should be accepted: %v", err)
+	}
+	if got.Name != "DJI_0037" || got.TextureEnhance != TextureEnhanceUpscale {
+		t.Fatalf("unexpected normalized MP4 mesh spec: %+v", got)
+	}
+	// Non-mesh engines must reject MP4 input.
+	for _, engine := range []string{GaussianBrush, GaussianCUDA, GaussianOpenMVS, ""} {
+		if _, err := normalize(Spec{Type: Gaussian, GaussianEngine: engine, Input: mp4, Output: t.TempDir()}); err == nil {
+			t.Fatalf("engine %q must reject MP4 input", engine)
+		}
+	}
+	// SuperResolution / Overwrite stay rejected to keep geometry on original frames.
+	if _, err := normalize(Spec{Type: Gaussian, GaussianEngine: GaussianMesh, SuperResolution: true, Input: mp4, Output: t.TempDir()}); err == nil {
+		t.Fatal("mesh MP4 must reject SuperResolution")
+	}
+	// Invalid textureEnhance value or non-mesh engine must be rejected.
+	if _, err := normalize(Spec{Type: Gaussian, GaussianEngine: GaussianMesh, TextureEnhance: "magic", Input: t.TempDir(), Output: t.TempDir()}); err == nil {
+		t.Fatal("unknown textureEnhance must fail")
+	}
+	if _, err := normalize(Spec{Type: Gaussian, GaussianEngine: GaussianBrush, TextureEnhance: TextureEnhanceStandard, Input: t.TempDir(), Output: t.TempDir()}); err == nil {
+		t.Fatal("brush engine must reject textureEnhance")
 	}
 }

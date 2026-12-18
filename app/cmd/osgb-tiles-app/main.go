@@ -27,6 +27,7 @@ import (
 	"github.com/egoist/mygo/plugins/updater"
 	"github.com/muq9738/jinggou/app/internal/api"
 	"github.com/muq9738/jinggou/app/internal/desktop"
+	"github.com/muq9738/jinggou/app/internal/gaussian"
 	"github.com/muq9738/jinggou/app/internal/jobs"
 	"github.com/muq9738/jinggou/app/internal/runner"
 	"github.com/muq9738/jinggou/app/web"
@@ -35,7 +36,7 @@ import (
 const defaultCompatHTTPSAddr = "0.0.0.0:42225"
 
 // version 由构建参数覆盖。
-var version = "0.3.0"
+var version = "0.4.0"
 
 func appVersion() string {
 	if v := strings.TrimSpace(mygo.App.Version()); v != "" && v != "0.0.0" {
@@ -150,6 +151,11 @@ func run() error {
 	logDir, closeAppLog := setupAppLogging(*dataDir)
 	defer closeAppLog()
 	log.Printf("JingGou %s (%s/%s) 启动，数据目录：%s", currentVersion, runtime.GOOS, runtime.GOARCH, *dataDir)
+	converter.DataDir = *dataDir
+	converter.AppVersion = currentVersion
+	converter.ReloadGaussian()
+	gaussianRuntime := gaussian.NewRuntimeManager(filepath.Dir(features.Path), *dataDir, converter.ReloadGaussian)
+	defer gaussianRuntime.Close()
 	ffmpegName := "ffmpeg"
 	if runtime.GOOS == "windows" {
 		ffmpegName += ".exe"
@@ -249,16 +255,18 @@ func run() error {
 		Token:         *token,
 		DataDir:       *dataDir,
 		LogDir:        logDir,
-		MaxParallel:   manager.MaxParallel(),
-		Desktop:       picker != nil,
-		HTTPSAddr:     primaryHTTPSAddr,
-		ServiceTLS:    serviceTLS,
-		CheckUpdates:  checkUpdates,
-		UpdaterStatus: updaterStatus,
+		MaxParallel:     manager.MaxParallel(),
+		Desktop:         picker != nil,
+		HTTPSAddr:       primaryHTTPSAddr,
+		ServiceTLS:      serviceTLS,
+		GaussianRuntime: gaussianRuntime,
+		CheckUpdates:    checkUpdates,
+		UpdaterStatus:   updaterStatus,
 	}
 	if picker != nil {
 		options.Picker = picker.Pick
 		options.PickVideo = picker.PickVideo
+		options.PickFile = picker.PickFile
 		options.Reveal = func(path string) error { return mygo.Shell.OpenPath(path) }
 	}
 	server, err := api.New(options)
@@ -345,7 +353,7 @@ func run() error {
 	}
 	return desktop.RunWithPicker(ctx, desktop.Options{
 		URL:          url,
-		Title:        desktop.AppName,
+		Title:        "JingGou Studio",
 		DataDir:      *dataDir,
 		LogDir:       logDir,
 		HTTPSAddr:    effectiveHTTPS,

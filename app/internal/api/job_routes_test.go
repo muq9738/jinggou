@@ -10,7 +10,24 @@ import (
 	"github.com/muq9738/jinggou/app/internal/runner"
 )
 
-// Hold all three workers at a barrier. Each queue must admit its own first job
+func TestMissingGaussianRuntimeDoesNotQueueTraining(t *testing.T) {
+	server, manager := newTestServer(t, Options{Runner: stubFeatures{runner.Features{
+		Available: true, GaussianError: "缺少 Brush",
+	}}})
+	for _, path := range []string{"/api/gaussian/jobs", "/api/jobs"} {
+		status, payload := postJSON(t, server.URL+path, map[string]string{
+			"type": jobs.Gaussian, "input": sampleInput(t), "output": t.TempDir(),
+		})
+		if status != 400 || payload["error"] != "照片建模不可用：缺少 Brush" {
+			t.Fatalf("%s: %d %v", path, status, payload)
+		}
+	}
+	if len(manager.List()) != 0 {
+		t.Fatal("job queued despite unavailable engine")
+	}
+}
+
+// Hold all workers at a barrier. Each queue must admit its own first job
 // and keep its second job waiting, even with a single conversion slot.
 func TestIndependentToolQueues(t *testing.T) {
 	gate := make(chan struct{})
@@ -19,19 +36,22 @@ func TestIndependentToolQueues(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(manager.Close)
-	server, _ := newTestServer(t, Options{Manager: manager, Runner: stubFeatures{runner.Features{PhotoParams: true, Available: true}}, FFmpeg: "ffmpeg"})
+	server, _ := newTestServer(t, Options{Manager: manager, Runner: stubFeatures{runner.Features{PhotoParams: true, GaussianAvailable: true, Available: true}}, FFmpeg: "ffmpeg"})
 	source := sampleInput(t)
 	video := filepath.Join(t.TempDir(), "input.mp4")
 	if err := os.WriteFile(video, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
 	var queued []string
-	for _, test := range []struct{ queue, input string }{{jobs.Conversions, source}, {jobs.VideoFrames, video}, {jobs.PhotoParams, source}} {
+	for _, test := range []struct{ queue, input string }{{jobs.Conversions, source}, {jobs.VideoFrames, video}, {jobs.PhotoParams, source}, {jobs.Gaussian, source}} {
 		url := server.URL + "/api/" + test.queue + "/jobs"
 		for i := 0; i < 2; i++ {
 			status, payload := postJSON(t, url, map[string]any{"input": test.input, "output": filepath.Join(t.TempDir(), "out")})
 			if status != 201 {
 				t.Fatalf("%s: %d %v", url, status, payload)
+			}
+			if test.queue == jobs.Gaussian && payload["spec"].(map[string]any)["quality"] != "standard" {
+				t.Fatalf("unexpected default quality: %v", payload["spec"])
 			}
 			path := url + "/" + payload["id"].(string)
 			if i == 0 {
@@ -78,7 +98,7 @@ func TestIndependentToolQueues(t *testing.T) {
 		t.Fatalf("wrong type: %d", code)
 	}
 	_, all := getJSON(t, server.URL+"/api/jobs")
-	if len(all["jobs"].([]any)) != 6 {
+	if len(all["jobs"].([]any)) != 8 {
 		t.Fatalf("workbench list: %v", all)
 	}
 	close(gate)

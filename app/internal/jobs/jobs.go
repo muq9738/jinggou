@@ -43,10 +43,29 @@ func (s State) Terminal() bool {
 
 const VideoFrames = "video-frames"
 const PhotoParams = "photo-params"
+const Gaussian = "gaussian"
+const (
+	GaussianMesh     = "mesh"
+	GaussianCUDA     = "cuda"
+	GaussianBrush    = "brush"
+	GaussianOpenMVS  = "openmvs"
+	GaussianSemantic = "semantic"
+)
 
-// Spec describes a conversion (the default) or a video frame extraction.
+const (
+	TextureEnhanceAuto     = "auto"
+	TextureEnhanceOff      = "off"
+	TextureEnhanceStandard = "standard"
+	TextureEnhanceUpscale  = "upscale"
+)
+
+// Spec describes a conversion (the default) or a tool-specific job.
 type Spec struct {
 	Type            string              `json:"type,omitempty"`
+	Quality         string              `json:"quality,omitempty"`
+	GaussianEngine  string              `json:"gaussianEngine,omitempty"`
+	TextureEnhance  string              `json:"textureEnhance,omitempty"`
+	DisableTerrain  bool                `json:"disableTerrain,omitempty"`
 	ForceGimbal     bool                `json:"forceGimbal,omitempty"`
 	SuperResolution bool                `json:"superResolution,omitempty"`
 	Fit4K           bool                `json:"fit4K,omitempty"`
@@ -54,19 +73,26 @@ type Spec struct {
 	Name            string              `json:"name,omitempty"`
 	Input           string              `json:"input"`
 	Output          string              `json:"output"`
-	Threads         int                 `json:"threads"`
-	SRS             string              `json:"srs,omitempty"`
-	Origin          string              `json:"origin,omitempty"`
-	Geometry        string              `json:"geometry"`
-	MemoryBudgetMiB uint64              `json:"memoryBudgetMiB"`
-	TexturePixels   bool                `json:"texturePixels,omitempty"`
-	EmbedTextures   bool                `json:"embedTextures,omitempty"`
-	Preview         bool                `json:"preview,omitempty"`
-	RebuildTop      bool                `json:"rebuildTop,omitempty"`
-	TopSealDistance *float64            `json:"topSealDistance,omitempty"`
-	TextureFormat   string              `json:"textureFormat,omitempty"`
-	DracoSpeed      *int                `json:"dracoSpeed,omitempty"`
-	Overwrite       bool                `json:"overwrite,omitempty"`
+	// OrthophotoOutput, when set, receives the orthophoto instead of <Output>/orthophoto,
+	// so the 3D Tiles directory holds only tiles.
+	OrthophotoOutput string   `json:"orthophotoOutput,omitempty"`
+	Threads          int      `json:"threads"`
+	SRS              string   `json:"srs,omitempty"`
+	Origin           string   `json:"origin,omitempty"`
+	Geometry         string   `json:"geometry"`
+	MemoryBudgetMiB  uint64   `json:"memoryBudgetMiB"`
+	TexturePixels    bool     `json:"texturePixels,omitempty"`
+	EmbedTextures    bool     `json:"embedTextures,omitempty"`
+	Preview          bool     `json:"preview,omitempty"`
+	RebuildTop       bool     `json:"rebuildTop,omitempty"`
+	TopSealDistance  *float64 `json:"topSealDistance,omitempty"`
+	TextureFormat    string   `json:"textureFormat,omitempty"`
+	DracoSpeed       *int     `json:"dracoSpeed,omitempty"`
+	Overwrite        bool     `json:"overwrite,omitempty"`
+	SemanticAnalysis bool     `json:"semanticAnalysis,omitempty"`
+	SemanticBackend  string   `json:"semanticBackend,omitempty"`
+	SemanticExport   bool     `json:"semanticExport,omitempty"`
+	SourceJobID      string   `json:"sourceJobId,omitempty"`
 }
 
 // Progress 是转换进度的快照。Total 为 0 表示尚无法估算总量。
@@ -191,11 +217,12 @@ type Manager struct {
 	wg        sync.WaitGroup
 	unlock    func()
 
-	cleanupMu      sync.Mutex
-	cleaningOutput string // guarded by mu, reserved while files are removed
-	pauseResume    bool
-	workDir        string
-	temporary      bool
+	cleanupMu        sync.Mutex
+	artifactSettings ArtifactSettings // guarded by cleanupMu
+	cleaningOutput   string           // guarded by mu, reserved while files are removed
+	pauseResume      bool
+	workDir          string
+	temporary        bool
 }
 
 // New 构建 Manager，并在给出 DataDir 时恢复上次的任务索引。
@@ -228,7 +255,7 @@ func New(cfg Config) (*Manager, error) {
 		queues:  make(map[string]*toolQueue), defaults: hostDefaults(cfg.MaxParallel), preparing: make(map[string]Spec),
 		subs:    map[string]map[int]chan Notification{},
 		allSubs: map[int]chan Notification{},
-		workDir: cfg.DataDir,
+		workDir: cfg.DataDir, artifactSettings: ArtifactSettings{RetentionDays: defaultRetentionDays},
 	}
 	if capable, ok := cfg.Runner.(pauseResumeRunner); ok {
 		m.pauseResume = capable.SupportsPauseResume()
@@ -250,12 +277,16 @@ func New(cfg Config) (*Manager, error) {
 			return nil, err
 		}
 		m.unlock = unlock
+		if err := m.loadArtifactSettings(); err != nil {
+			unlock()
+			return nil, err
+		}
 		if err := m.restore(); err != nil {
 			unlock()
 			return nil, err
 		}
 	}
-	for name, limit := range map[string]int{Conversions: cfg.MaxParallel, VideoFrames: 1, PhotoParams: 1} {
+	for name, limit := range map[string]int{Conversions: cfg.MaxParallel, VideoFrames: 1, PhotoParams: 1, Gaussian: 1} {
 		m.queues[name] = &toolQueue{limit: limit, wake: make(chan struct{}, 1)}
 	}
 	for _, queue := range m.queues {
@@ -295,7 +326,7 @@ func (m *Manager) Submit(spec Spec) (Job, error) {
 		if existing.job.State.Terminal() {
 			continue
 		}
-		if pathsOverlap(existing.job.Spec.Output, normalized.Output) {
+		if pathsOverlap(existing.job.Spec.Output, normalized.Output) || orthophotoOverlaps(existing.job.Spec, normalized) {
 			m.mu.Unlock()
 			return Job{}, errors.New("输出目录正被进行中的任务占用")
 		}
@@ -305,7 +336,7 @@ func (m *Manager) Submit(spec Spec) (Job, error) {
 		}
 	}
 	for _, reserved := range m.preparing {
-		if pathsOverlap(reserved.Output, normalized.Output) || within(reserved.Output, normalized.Input) || (normalized.Overwrite && within(normalized.Output, reserved.Input)) {
+		if pathsOverlap(reserved.Output, normalized.Output) || orthophotoOverlaps(reserved, normalized) || within(reserved.Output, normalized.Input) || (normalized.Overwrite && within(normalized.Output, reserved.Input)) {
 			m.mu.Unlock()
 			return Job{}, errors.New("输出目录正被进行中的任务占用")
 		}
@@ -317,6 +348,9 @@ func (m *Manager) Submit(spec Spec) (Job, error) {
 		m.wg.Add(1)
 		m.mu.Unlock()
 		err := clearOutputDir(normalized.Output)
+		if err == nil && normalized.OrthophotoOutput != "" {
+			err = clearOutputDir(normalized.OrthophotoOutput)
+		}
 		m.mu.Lock()
 		delete(m.preparing, id)
 		m.wg.Done()
@@ -413,7 +447,7 @@ func (m *Manager) Pause(id string) error {
 		m.mu.Unlock()
 		return ErrNotFound
 	}
-	if !m.pauseResume {
+	if !m.pauseResume || rec.job.Spec.Type == Gaussian {
 		m.mu.Unlock()
 		return ErrPauseUnsupported
 	}
@@ -742,7 +776,7 @@ func (m *Manager) validateCheckpoint(job Job) error {
 }
 
 func (m *Manager) prepareControl(rec *record) (Control, error) {
-	if !m.pauseResume {
+	if !m.pauseResume || rec.job.Spec.Type == Gaussian {
 		if rec.job.ResumeRequired {
 			return Control{}, ErrPauseUnsupported
 		}
@@ -770,6 +804,19 @@ func (m *Manager) execute(ctx context.Context, rec *record, control Control, can
 	defer cancel()
 	sink := &recordSink{manager: m, rec: rec}
 	result, err := m.cfg.Runner.Convert(ctx, rec.job.Spec, control, sink)
+	if err == nil && !result.Paused && rec.job.Spec.OrthophotoOutput != "" {
+		report, moveErr := separateOrthophoto(rec.job.Spec, result.Report)
+		if moveErr != nil {
+			sink.Log("warn", "正射影像未能移到单独目录："+moveErr.Error())
+		}
+		result.Report = report
+		if rec.job.Spec.GaussianEngine == GaussianMesh && moveErr == nil {
+			path := filepath.Join(rec.job.Spec.Output, "conversion-report.json")
+			if writeErr := os.WriteFile(path, report, 0644); writeErr != nil {
+				sink.Log("warn", "未能更新建模报告中的正射影像路径："+writeErr.Error())
+			}
+		}
+	}
 	if err == nil && !result.Paused && m.cfg.DataDir != "" {
 		if manifestErr := m.recordArtifacts(rec.job.ID, rec.job.Spec, result.FrameFiles); manifestErr != nil {
 			sink.Log("warn", "无法登记产物清单："+manifestErr.Error())
@@ -889,11 +936,12 @@ func (m *Manager) persistLineLocked(rec *record, line Line) {
 
 // notifyLocked 与变更使用同一把锁，保证并发 stdout/stderr 和状态通知按序发布。
 func (m *Manager) notifyLocked(rec *record, kind string, line *Line) {
+	note := Notification{Kind: kind, Sequence: rec.seq, Job: rec.job, Line: line}
 	for _, ch := range m.subs[rec.job.ID] {
 		select {
-		case ch <- Notification{Kind: kind, Sequence: rec.seq, Job: rec.job, Line: line}:
+		case ch <- note:
 		default:
-			// 订阅者落后时丢弃，客户端可凭 Sequence 重新查询日志。
+			// 订阅者落后时丢弃，事件流按日志序号与任务快照补发。
 		}
 	}
 	if kind != "log" {
@@ -915,6 +963,12 @@ func (m *Manager) notifyLocked(rec *record, kind string, line *Line) {
 				}
 			}
 		}
+	}
+	// 终态之后通常不再写日志：及时释放句柄，避免历史任务长期占用文件（Windows 上会阻止删除）。
+	// 若之后仍有日志写入，persistLineLocked 会按需重新打开。
+	if kind == "state" && rec.job.State.Terminal() && rec.log != nil {
+		rec.log.Close()
+		rec.log = nil
 	}
 }
 
@@ -1031,6 +1085,38 @@ func resolveOutputPath(path string) (string, error) {
 	return filepath.Join(parent, filepath.Base(path)), nil
 }
 
+func normalizeOrthophoto(spec *Spec, input, output string) error {
+	if spec.OrthophotoOutput != "" {
+		ortho, err := filepath.Abs(spec.OrthophotoOutput)
+		if err != nil {
+			return err
+		}
+		if filepath.Dir(ortho) == ortho || pathsOverlap(ortho, output) || pathsOverlap(ortho, input) {
+			return errors.New("正射影像目录需独立于输入和输出目录")
+		}
+		// Overwrite clears this directory; compare resolved paths so a symlink cannot reach the input.
+		if real, err := resolveOutputPath(ortho); err == nil {
+			if realInput, err := filepath.EvalSymlinks(input); err == nil && (pathsOverlap(real, realInput) || pathsOverlap(real, output)) {
+				return errors.New("正射影像目录需独立于输入和输出目录")
+			}
+		}
+		if info, err := os.Lstat(ortho); err == nil {
+			if !info.IsDir() {
+				return errors.New("正射影像路径已存在且不是目录")
+			}
+			if entries, err := os.ReadDir(ortho); err != nil {
+				return err
+			} else if len(entries) > 0 && !spec.Overwrite {
+				return errors.New("正射影像目录必须为空或尚不存在，避免覆盖已有成果")
+			}
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+		spec.OrthophotoOutput = ortho
+	}
+	return nil
+}
+
 func normalize(spec Spec) (Spec, error) {
 	if strings.TrimSpace(spec.Input) == "" {
 		return Spec{}, errors.New("缺少输入目录")
@@ -1046,35 +1132,143 @@ func normalize(spec Spec) (Spec, error) {
 	if err != nil {
 		return Spec{}, err
 	}
-	if spec.Type == PhotoParams {
-		if spec.Region != nil || spec.SuperResolution || spec.Fit4K || spec.Overwrite {
-			return Spec{}, errors.New("图片补参不接受选区、超分或覆盖选项")
+	if spec.Type != Gaussian && (spec.Quality != "" || spec.DisableTerrain || spec.GaussianEngine != "" || spec.TextureEnhance != "" || spec.SemanticAnalysis || spec.SemanticBackend != "" || spec.SemanticExport || spec.SourceJobID != "") {
+		return Spec{}, errors.New("quality、gaussianEngine、textureEnhance、disableTerrain 与语义分析选项仅适用于高斯建模")
+	}
+	spec.SemanticBackend = strings.TrimSpace(spec.SemanticBackend)
+	spec.SourceJobID = strings.TrimSpace(spec.SourceJobID)
+	if spec.Type == Gaussian {
+		if spec.GaussianEngine != "" && spec.GaussianEngine != GaussianMesh && spec.GaussianEngine != GaussianCUDA && spec.GaussianEngine != GaussianBrush && spec.GaussianEngine != GaussianOpenMVS && spec.GaussianEngine != GaussianSemantic {
+			return Spec{}, errors.New("未知的照片建模引擎")
+		}
+		if spec.SemanticBackend != "" &&
+			spec.SemanticBackend != "balanced" &&
+			spec.SemanticBackend != "detailed" &&
+			spec.SemanticBackend != "quick" &&
+			spec.SemanticBackend != "native_aerial" &&
+			spec.SemanticBackend != "hybrid" &&
+			spec.SemanticBackend != "mask2former" {
+			return Spec{}, errors.New("semanticBackend 必须为 balanced、detailed、quick、native_aerial、hybrid 或 mask2former")
+		}
+		if spec.TextureEnhance != "" {
+			if spec.GaussianEngine != "" && spec.GaussianEngine != GaussianMesh {
+				return Spec{}, errors.New("textureEnhance 仅适用于实景网格（mesh）引擎")
+			}
+			switch spec.TextureEnhance {
+			case TextureEnhanceAuto, TextureEnhanceOff, TextureEnhanceStandard, TextureEnhanceUpscale:
+			default:
+				return Spec{}, errors.New("textureEnhance 必须为 auto、off、standard 或 upscale")
+			}
+		}
+		if spec.GaussianEngine != "" && spec.GaussianEngine != GaussianBrush && spec.DisableTerrain {
+			return Spec{}, errors.New("disableTerrain 只适用于 Brush 模式")
+		}
+		if spec.GaussianEngine == GaussianSemantic {
+			if spec.SourceJobID == "" {
+				return Spec{}, errors.New("独立语义分析任务必须关联 sourceJobId")
+			}
+			if spec.Quality == "" {
+				spec.Quality = "standard"
+			}
+			spec.SemanticAnalysis = true
+		} else if spec.GaussianEngine == GaussianOpenMVS {
+			if spec.Quality != "" && spec.Quality != "full" {
+				return Spec{}, errors.New("OpenMVS 仅支持 full 完整重建")
+			}
+			spec.Quality = "full"
+		} else {
+			if spec.Quality == "" {
+				spec.Quality = "standard"
+			}
+			if spec.Quality != "quick" && spec.Quality != "balanced" && spec.Quality != "standard" && spec.Quality != "high" {
+				return Spec{}, errors.New("高斯质量必须为 quick、balanced、standard 或 high")
+			}
+		}
+		if spec.ForceGimbal || spec.Preview || spec.Geometry != "" || spec.TextureFormat != "" ||
+			spec.RebuildTop || spec.TopSealDistance != nil || spec.DracoSpeed != nil ||
+			spec.SRS != "" || spec.Origin != "" || spec.Threads != 0 || spec.MemoryBudgetMiB != 0 ||
+			spec.TexturePixels || spec.EmbedTextures {
+			return Spec{}, errors.New("高斯建模不接受补参或网格转换选项")
+		}
+	}
+	if spec.Type != "" && spec.OrthophotoOutput != "" && spec.GaussianEngine != GaussianMesh {
+		return Spec{}, errors.New("orthophotoOutput 仅适用于格式转换或实景网格建模")
+	}
+	if spec.Type == PhotoParams || spec.Type == Gaussian {
+		tool := "图片补参"
+		if spec.Type == Gaussian {
+			tool = "照片建模"
+		}
+		if spec.SuperResolution || spec.Fit4K || spec.Overwrite {
+			return Spec{}, errors.New(tool + "不接受选区、超分或覆盖选项")
 		}
 		input, err = filepath.EvalSymlinks(input)
 		if err != nil {
 			return Spec{}, err
 		}
 		info, err := os.Stat(input)
-		if err != nil || !info.IsDir() {
-			return Spec{}, errors.New("图片输入必须是目录")
+		if err != nil {
+			return Spec{}, err
+		}
+		isMP4 := info.Mode().IsRegular() && strings.EqualFold(filepath.Ext(input), ".mp4")
+		if isMP4 {
+			if spec.Type != Gaussian || spec.GaussianEngine != GaussianMesh {
+				return Spec{}, errors.New("MP4 视频直通建模仅支持实景网格（mesh）引擎")
+			}
+			if !videoframes.ValidInput(input) {
+				return Spec{}, errors.New("输入必须是可读取的 MP4 文件")
+			}
+			if spec.Region != nil && !spec.Region.Valid() {
+				return Spec{}, errors.New("视频目标选区无效")
+			}
+		} else {
+			if spec.Region != nil {
+				return Spec{}, errors.New(tool + "不接受选区、超分或覆盖选项")
+			}
+			if !info.IsDir() {
+				return Spec{}, errors.New("图片输入必须是目录")
+			}
 		}
 		output, err = resolveOutputPath(output)
 		if err != nil {
 			return Spec{}, err
 		}
-		if pathsOverlap(input, output) || filepath.Dir(output) == output {
-			return Spec{}, errors.New("请使用独立的补参输出目录")
+		if spec.GaussianEngine == GaussianSemantic {
+			if filepath.Dir(output) == output {
+				return Spec{}, errors.New("语义分析输出目录不能是根目录")
+			}
+		} else {
+			if pathsOverlap(input, output) || filepath.Dir(output) == output {
+				return Spec{}, errors.New("请使用独立的" + tool + "输出目录")
+			}
+			entries, err := os.ReadDir(output)
+			if err != nil && !os.IsNotExist(err) {
+				return Spec{}, err
+			}
+			if len(entries) != 0 {
+				return Spec{}, errors.New(tool + "输出目录必须为空或尚不存在")
+			}
 		}
-		entries, err := os.ReadDir(output)
-		if err != nil && !os.IsNotExist(err) {
+		if err := normalizeOrthophoto(&spec, input, output); err != nil {
 			return Spec{}, err
 		}
-		if len(entries) != 0 {
-			return Spec{}, errors.New("补参输出目录必须为空或尚不存在")
-		}
 		spec.Input, spec.Output = input, output
-		if strings.TrimSpace(spec.Name) == "" {
-			spec.Name = filepath.Base(input)
+		spec.Name = strings.TrimSpace(spec.Name)
+		if spec.Name == "" || isGenericTaskSegment(spec.Name) {
+			if isMP4 {
+				base := strings.TrimSuffix(filepath.Base(input), filepath.Ext(input))
+				if !isGenericTaskSegment(base) {
+					spec.Name = base
+				} else if inferred := InferTaskName(strings.TrimSuffix(input, filepath.Ext(input)), output); inferred != "" {
+					spec.Name = inferred
+				} else {
+					spec.Name = base
+				}
+			} else if inferred := InferTaskName(input, output); inferred != "" {
+				spec.Name = inferred
+			} else {
+				spec.Name = filepath.Base(input)
+			}
 		}
 		return spec, nil
 	}
@@ -1108,6 +1302,9 @@ func normalize(spec Spec) (Spec, error) {
 	}
 	if spec.Type != "" || spec.Region != nil || spec.SuperResolution || spec.Fit4K {
 		return Spec{}, errors.New("任务类型或选区不适用于格式转换")
+	}
+	if err := normalizeOrthophoto(&spec, input, output); err != nil {
+		return Spec{}, err
 	}
 	info, err := os.Stat(input)
 	if err != nil {
@@ -1285,12 +1482,14 @@ func normalizeLevel(level string) string {
 
 var genericTaskSegments = map[string]struct{}{
 	"out": {}, "output": {}, "outputs": {},
-	"3dtiles": {}, "tiles": {}, "tileset": {},
+	"3dtiles": {}, "3d_tiles": {}, "tiles_3d": {}, "tiles": {}, "tileset": {},
 	"b3dm": {}, "b3dms": {}, "glb": {}, "gltf": {},
 	"result": {}, "results": {}, "dist": {}, "build": {}, "export": {},
 	"terra_osgbs": {}, "terra_osgb": {}, "terra_b3dms": {}, "terra_b3dm": {}, "terra_pcd": {},
-	"osgb": {}, "osgbs": {}, "data": {}, "model": {}, "models": {}, "pc": {},
+	"osgb": {}, "osgbs": {}, "pcd": {}, "data": {}, "model": {}, "models": {}, "pc": {},
 	"block": {}, "blocks": {}, "production": {}, "productions": {},
+	"photos": {}, "photo": {}, "images": {}, "image": {}, "frames": {},
+	"jinggou_out": {}, "mesh": {}, "gaussian": {}, "orthophoto": {},
 }
 
 func isAllDigits(s string) bool {
@@ -1318,12 +1517,40 @@ func isGenericTaskSegment(seg string) bool {
 	if _, ok := genericTaskSegments[lower]; ok {
 		return true
 	}
-	for _, suffix := range []string{"-3dtiles", "_3dtiles"} {
+	for _, suffix := range []string{"-3dtiles", "_3dtiles", "-mesh", "_mesh", "-gaussian", "_gaussian"} {
 		if base, ok := strings.CutSuffix(lower, suffix); ok && isGenericTaskSegment(base) {
 			return true
 		}
 	}
 	return false
+}
+
+func cleanTaskSegment(seg string) string {
+	s := strings.TrimSpace(seg)
+	for _, marker := range []string{"-prepared-", "-frames-"} {
+		idx := strings.LastIndex(strings.ToLower(s), marker)
+		if idx <= 0 {
+			continue
+		}
+		tail := s[idx+len(marker):]
+		if len(tail) >= 16 && isHexString(tail) {
+			return strings.TrimSpace(s[:idx])
+		}
+	}
+	return s
+}
+
+func isHexString(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
 }
 
 func splitPathSegments(p string) []string {
@@ -1343,18 +1570,22 @@ func pickProjectSegment(rawPath string, stripOsgbFile bool) string {
 		segs = segs[:len(segs)-1]
 	}
 	for i := len(segs) - 1; i >= 0; i-- {
-		if !isGenericTaskSegment(segs[i]) {
-			return segs[i]
+		cleaned := cleanTaskSegment(segs[i])
+		if !isGenericTaskSegment(cleaned) {
+			return cleaned
 		}
 	}
 	return ""
 }
 
-// InferTaskName 从输出/输入路径中提取有意义的项目名称，跳过诸如 out、terra_osgbs、models、pc、0 等通用层级。
+// InferTaskName 从输出/输入路径中提取有意义的项目名称，跳过诸如 out、photos、jinggou_out、terra_osgbs、models、pc、0 等通用层级。
 func InferTaskName(input, output string) string {
 	outSegs := splitPathSegments(output)
-	if len(outSegs) > 0 && !isGenericTaskSegment(outSegs[len(outSegs)-1]) {
-		return outSegs[len(outSegs)-1]
+	if len(outSegs) > 0 {
+		last := cleanTaskSegment(outSegs[len(outSegs)-1])
+		if !isGenericTaskSegment(last) {
+			return last
+		}
 	}
 	if name := pickProjectSegment(output, false); name != "" {
 		return name

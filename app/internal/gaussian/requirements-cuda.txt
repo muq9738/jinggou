@@ -1,0 +1,13 @@
+# Optional Windows NVIDIA runtime. Install a CUDA PyTorch build first.
+# Use a gsplat wheel matching Python, PyTorch and CUDA where available.
+# https://docs.gsplat.studio/whl/gsplat/
+# PyPI source/JIT builds also need the CUDA Toolkit and MSVC build tools.
+-r requirements.txt
+# The Windows PyTorch 2.4 wheel family requires the NumPy 1.x ABI.
+# OpenCV 4.12 and later require NumPy 2 on this Python runtime.
+numpy<2; sys_platform == "win32"
+opencv-python-headless<4.12; sys_platform == "win32"
+packaging
+setuptools
+torch>=2.4.1
+gsplat>=1.5.3,<2

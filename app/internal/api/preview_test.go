@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/muq9738/jinggou/app/internal/jobs"
+	"github.com/muq9738/jinggou/app/internal/runner"
 )
 
 func TestTileAssetsServeOnlyCompletedOutput(t *testing.T) {
@@ -121,5 +122,44 @@ func TestTileAssetsRejectIncompleteJob(t *testing.T) {
 	response.Body.Close()
 	if response.StatusCode != http.StatusConflict {
 		t.Fatalf("未完成任务不得预览，实际 %d", response.StatusCode)
+	}
+}
+
+func TestTileAssetsServeNestedMesh3DTilesDirectory(t *testing.T) {
+	manager := newManager(t, &stubRunner{})
+	server, _ := newTestServer(t, Options{
+		Manager: manager,
+		Runner: stubFeatures{runner.Features{
+			Available: true, GaussianAvailable: true, GaussianEngines: []string{jobs.GaussianMesh},
+		}},
+	})
+	output := filepath.Join(t.TempDir(), "mesh-out")
+	status, created := postJSON(t, server.URL+"/api/gaussian/jobs", map[string]any{
+		"input": sampleInput(t), "output": output, "gaussianEngine": jobs.GaussianMesh,
+	})
+	if status != http.StatusCreated {
+		t.Fatalf("创建实景网格任务失败：%d %v", status, created)
+	}
+	id := created["id"].(string)
+	waitManagerState(t, manager, id, jobs.StateSucceeded)
+	if err := os.MkdirAll(filepath.Join(output, "3dtiles", "preview"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(output, "3dtiles", "tileset.json"), []byte(`{"asset":{"version":"1.1","mesh":true}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(output, "3dtiles", "preview", "tileset.json"), []byte(`{"preview":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"tileset.json", "preview/tileset.json"} {
+		resp, err := http.Get(server.URL + "/api/gaussian/jobs/" + id + "/tiles/" + rel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || len(body) == 0 {
+			t.Fatalf("%s: status=%d body=%q", rel, resp.StatusCode, body)
+		}
 	}
 }

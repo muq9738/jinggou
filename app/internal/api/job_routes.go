@@ -36,7 +36,14 @@ func (s *Server) jobRoutes(mux *http.ServeMux, scope string) {
 	register("POST", "/{id}/reveal", s.handleReveal)
 	register("GET", "/{id}/logs", s.handleLogs)
 	register("GET", "/{id}/events", s.handleEvents)
-	if scope == "" || scope == jobs.Conversions {
+	if scope == "" || scope == jobs.Conversions || scope == jobs.Gaussian {
 		register("GET", "/{id}/tiles/{path...}", s.handleTileAsset)
+		register("GET", "/{id}/semantic/status", s.handleSemanticStatus)
+		register("POST", "/{id}/semantic", s.handleAppendSemantic)
+		register("GET", "/{id}/semantic/manifest", s.handleSemanticManifest)
+		register("GET", "/{id}/semantic/points", s.handleSemanticPoints)
+		register("POST", "/{id}/semantic/overrides", s.handleSemanticOverrides)
+		register("POST", "/{id}/semantic/export", s.handleSemanticExport)
+		register("GET", "/{id}/semantic/files/{path...}", s.handleSemanticFile)
 	}
 }

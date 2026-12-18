@@ -46,14 +46,16 @@ func TestCompatCreateTaskMapping(t *testing.T) {
 
 	input := sampleInput(t)
 	output := filepath.Join(input, "out")
+	ortho := filepath.Join(t.TempDir(), "orthophoto")
 
 	payload := map[string]any{
 		"options": map[string]any{
-			"name":       "site_001",
-			"type":       "TiltModelSlicing",
-			"isPublish":  true,
-			"inputPath":  filepath.ToSlash(input),
-			"outputPath": filepath.ToSlash(output),
+			"orthophotoOutputPath": filepath.ToSlash(ortho),
+			"name":                 "site_001",
+			"type":                 "TiltModelSlicing",
+			"isPublish":            true,
+			"inputPath":            filepath.ToSlash(input),
+			"outputPath":           filepath.ToSlash(output),
 			"settings": map[string]any{
 				"srs":                    "ENU:30.25,120.15",
 				"srsOrigin":              "0,0,0",
@@ -85,7 +87,7 @@ func TestCompatCreateTaskMapping(t *testing.T) {
 			waitManagerState(t, manager, id, jobs.StateSucceeded)
 
 			got := runner.lastSpec()
-			if got.Input != input || got.Output != output {
+			if got.Input != input || got.Output != output || got.OrthophotoOutput != ortho {
 				t.Fatalf("路径映射错误：got (%q -> %q), want (%q -> %q)", got.Input, got.Output, input, output)
 			}
 			if got.SRS != "ENU:30.25,120.15" || got.Origin != "0,0,0" {
@@ -282,7 +284,7 @@ func TestCompatCreateTaskInfersProjectNameWhenNameIsEmptyOrOut(t *testing.T) {
 	t.Cleanup(manager.Close)
 	server, _ := newTestServer(t, Options{Manager: manager})
 
-	input := filepath.Join(t.TempDir(), "11月23号测区_002", "models", "pc", "0", "terra_osgbs")
+	input := filepath.Join(t.TempDir(), "11月23号项目2_9688", "models", "pc", "0", "terra_osgbs")
 	if err := os.MkdirAll(input, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -303,12 +305,12 @@ func TestCompatCreateTaskInfersProjectNameWhenNameIsEmptyOrOut(t *testing.T) {
 		if status != http.StatusCreated {
 			t.Fatalf("name=%q 期望 201，实际 %d %v", rawName, status, created)
 		}
-		if created["name"] != "11月23号测区_002" {
-			t.Fatalf("name=%q 期望自动提取项目名 11月23号测区_002，实际 %v", rawName, created["name"])
+		if created["name"] != "11月23号项目2_9688" {
+			t.Fatalf("name=%q 期望自动提取项目名 11月23号项目2_9688，实际 %v", rawName, created["name"])
 		}
 		waitManagerState(t, manager, created["id"].(string), jobs.StateSucceeded)
-		if got := runner.lastSpec().Name; got != "11月23号测区_002" {
-			t.Fatalf("Spec.Name 期望 11月23号测区_002，实际 %q", got)
+		if got := runner.lastSpec().Name; got != "11月23号项目2_9688" {
+			t.Fatalf("Spec.Name 期望 11月23号项目2_9688，实际 %q", got)
 		}
 	}
 }

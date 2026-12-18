@@ -1,3 +1,5 @@
+import { t } from './i18n.js'
+
 export function setupVideoImport({ api, onSubmit }) {
   const get = id => document.getElementById(id)
   const dialog = get('video-dialog')
@@ -16,7 +18,7 @@ export function setupVideoImport({ api, onSubmit }) {
   function showDimensions() {
     if (!image) return
     const scale = sr.checked ? 2 : 1
-    get('video-resolution').textContent = `原片 ${width} × ${height}，每帧约 ${Math.round(width * height / 10000)} 万像素。导出 ${width * scale} × ${height * scale}。`
+    get('video-resolution').textContent = t('video.resSummary', { w: width, h: height, mp: Math.round(width * height / 10000), ow: width * scale, oh: height * scale })
   }
   sr.addEventListener('change', showDimensions)
   function syncRun() {
@@ -68,7 +70,7 @@ export function setupVideoImport({ api, onSubmit }) {
     resetPreview()
     if (!path) return
     const request = previewRequest = new AbortController()
-    status.textContent = '正在读取首帧…'
+    status.textContent = t('video.readingFrame')
     try {
       const data = await api('/api/video/preview', { method: 'POST', signal: request.signal, body: JSON.stringify({ input: path }) })
       const next = new Image()

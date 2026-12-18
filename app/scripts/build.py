@@ -91,7 +91,7 @@ def is_system(name, system=SYSTEM):
         'setupapi.dll', 'imm32.dll', 'dwmapi.dll', 'psapi.dll', 'dbghelp.dll', 'shcore.dll',
         'powrprof.dll', 'msimg32.dll', 'userenv.dll', 'iphlpapi.dll', 'dnsapi.dll', 'nsi.dll',
         'mswsock.dll', 'wtsapi32.dll', 'wintrust.dll', 'imagehlp.dll', 'cabinet.dll',
-        'msvcrt.dll', 'bcryptprimitives.dll', 'cfgmgr32.dll', 'uxtheme.dll',
+        'msvcrt.dll', 'bcryptprimitives.dll', 'cfgmgr32.dll', 'uxtheme.dll', 'windowscodecs.dll',
     } or lowered.startswith(('api-ms-win-', 'ext-ms-win-'))
 
 
@@ -685,6 +685,27 @@ def stage(binary, sdk, build_dir, vc_dirs=()):
 
     collect_licenses(sdk, build_dir, temporary, copied.values())
     stage_video_decoder(temporary, build_dir)
+    orbit_src = APP / 'scripts' / 'gaussian' / 'orbit_visibility.cpp'
+    if orbit_src.is_file() and SYSTEM == 'darwin':
+        orbit_out = bindir / 'orbit_visibility.dylib'
+        run(['clang++', '-O3', '-std=c++17', '-dynamiclib',
+             '-install_name', '@loader_path/orbit_visibility.dylib',
+             str(orbit_src), '-o', str(orbit_out)])
+        run(['codesign', '--force', '--sign', '-', orbit_out], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        run(['codesign', '--verify', '--strict', orbit_out], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for sem_cand in (
+        build_dir / 'semantic' / ('jinggou-semantic' + EXE),
+        build_dir / ('jinggou-semantic' + EXE),
+        build_dir / 'semantic' / ('uav-semantic' + EXE),
+        build_dir / ('uav-semantic' + EXE),
+    ):
+        if sem_cand.is_file():
+            sem_out = bindir / sem_cand.name
+            shutil.copy2(sem_cand, sem_out)
+            if SYSTEM == 'darwin':
+                run(['codesign', '--force', '--sign', '-', sem_out], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                run(['codesign', '--verify', '--strict', sem_out], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            break
     runtime_env = clean_runtime_environment()
     capabilities = json.loads(output([native, '--capabilities'], env=runtime_env))
     plugin_directories = [os.path.relpath(plugindir, bindir).replace(os.sep, '/')]
@@ -792,10 +813,13 @@ def main():
             '@echo off\ncd /d "%~dp0"\n'
             '"%~dp0osgb-tiles-browser.exe" --browser\n'
             'if errorlevel 1 pause\n', encoding='ascii', newline='\r\n')
+        manifest = json.loads((APP / 'mygo.json').read_text(encoding='utf-8'))
+        app_name = manifest.get('name', 'JingGou')
+        slug = manifest.get('slug', 'jinggou')
         (resources / 'README-Windows.txt').write_text(
             'Windows x64 完整包：请先解压整个目录，保留 bin、插件、DLL 和 licenses。\n'
-            '便携桌面包：双击 OSGB 转 3D Tiles.exe，打开桌面界面并自动启用内置 HTTPS 服务（0.0.0.0:42225）。\n'
-            '可选个人安装：运行 jinggou-setup-*.exe，默认安装到当前用户的 LocalAppData\\Programs，无需管理员权限。\n'
+            f'便携桌面包：双击 {app_name}.exe，打开桌面界面并自动启用内置 HTTPS 服务（0.0.0.0:42225）。\n'
+            f'可选个人安装：运行 {slug}-setup-*.exe，默认安装到当前用户的 LocalAppData\\Programs，无需管理员权限。\n'
             '没有 WebView2 或不想安装：运行 Start Browser.cmd；在浏览器手动填写本机路径，按终端 Ctrl+C 停止。\n'
             '若需要桌面窗口，可从微软下载 WebView2 安装器，以普通用户身份运行：\n'
             'https://go.microsoft.com/fwlink/p/?LinkId=2124703\n'

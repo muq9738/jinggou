@@ -2,17 +2,56 @@
 
 import { installModelCamera } from './viewer-camera.js';
 import { createRefinementTransition } from './refinement-transition.js';
+import { installMeasure } from './viewer-measure.js';
+import { installSemanticViewer } from './semantic-viewer.js';
+import { initI18n, t, applyI18n, getStagePreset, setStagePreset, onPrefsChange } from './i18n.js';
+
+initI18n();
+
+function applyStageBackdrop(preset = getStagePreset()) {
+  document.documentElement.dataset.stageTone = preset.tone;
+  for (const btn of document.querySelectorAll('[data-stage]')) {
+    const active = btn.dataset.stage === preset.id;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  }
+  if (viewer?.scene) {
+    viewer.scene.backgroundColor = C.Color.fromCssColorString(preset.hex);
+    viewer.scene.requestRender();
+  }
+}
+
+document.querySelectorAll('[data-stage]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    applyStageBackdrop(setStagePreset(btn.dataset.stage));
+  });
+});
+
+onPrefsChange(() => {
+  applyI18n();
+  applyStageBackdrop();
+  if (gaussian && $('.model-name strong')) $('.model-name strong').textContent = t('viewer.modeGaussian');
+  else if (lightweight && $('.model-name strong')) $('.model-name strong').textContent = t('viewer.modeLightCesium');
+  if (gaussian && $('#geometry-label')) $('#geometry-label').textContent = t('viewer.splats');
+});
 
 const C = Cesium;
 const parameters = new URLSearchParams(location.search);
 const jobId = parameters.get('job') || '';
 const token = parameters.get('token') || '';
 const lightweight = parameters.get('mode') === 'light';
+const openSemanticOnLoad = parameters.get('semantic') === '1';
+const kindParam = parameters.get('kind');
+const photoJob = kindParam === 'gaussian' || kindParam === 'mesh';
+const gaussian = kindParam === 'gaussian';
+const jobURL = `/api/${photoJob ? 'gaussian' : 'conversions'}/jobs/${encodeURIComponent(jobId)}`;
 const $ = selector => document.querySelector(selector);
 
 let viewer;
 let tileset;
 let modelCamera;
+let measure;
+let semanticViewer;
 let refinementTransition;
 let ready = false;
 let failed = false;
@@ -22,9 +61,12 @@ let loadedMilliseconds = null;
 let activeView = 'orbit';
 let noticeTimer;
 let anisotropy = 1;
+let gaussianSortPromise;
+let gaussianDrawCommand;
+let renderedFrames = 0;
 const loadStarted = performance.now();
 const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
-const tilesetURL = `/api/conversions/jobs/${encodeURIComponent(jobId)}/tiles/${lightweight ? 'preview/' : ''}tileset.json`;
+const tilesetURL = `${jobURL}/tiles/${lightweight ? 'preview/' : ''}tileset.json`;
 
 function formatCount(value) {
   const number = value || 0;
@@ -86,31 +128,76 @@ async function toggleFullscreen() {
 async function loadJobName() {
   if (!jobId) return;
   try {
-    const response = await fetch(`/api/conversions/jobs/${encodeURIComponent(jobId)}`, { headers: authHeaders });
+    const response = await fetch(jobURL, { headers: authHeaders });
     if (!response.ok) return;
     const job = await response.json();
-    const output = String(job.spec?.output || '').replace(/[\\/]+$/, '');
-    $('#job-name').textContent = output.split(/[\\/]/).pop() || job.id;
+    const generic = new Set(['out', 'output', '3dtiles', 'tiles', 'photos', 'jinggou_out', 'mesh', 'gaussian', 'models', 'pc']);
+    const clean = s => String(s || '').trim().replace(/-(?:prepared|frames)-[0-9a-f]{16,}$/i, '').trim();
+    const pick = p => String(p || '').split(/[\\/]+/).map(clean).filter(Boolean).reverse().find(seg => !generic.has(seg.toLowerCase()) && !/^\d+$/.test(seg) && !/^[a-z]:$/i.test(seg));
+    const explicit = clean(job.spec?.name);
+    $('#job-name').textContent = (explicit && !generic.has(explicit.toLowerCase())) ? explicit : (pick(job.spec?.output) || pick(job.spec?.input) || job.id);
   } catch {
     $('#job-name').textContent = jobId;
   }
 }
 
+// Cesium 1.136 discards splats below two pixels. A continuous ground surface
+// then vanishes in a band as the camera pulls back. Keep its subpixel samples
+// in this isolated viewer, without changing any of the shared vendor sources.
+function preserveSmallSplats() {
+  const builder = C.ShaderBuilder?.prototype;
+  if (!builder) return;
+  const add = builder.addVertexLines;
+  builder.addVertexLines = function (lines) {
+    if (typeof lines === 'string' && lines.includes('a_splatIndex')) {
+      const threshold = 'dot(covVectors.xy, covVectors.xy) < 4.0 && dot(covVectors.zw, covVectors.zw) < 4.0';
+      lines = lines.replace(threshold, 'false');
+    }
+    return add.call(this, lines);
+  };
+}
+
+// The bundled splat sorter does not request frames when its worker finishes.
+// Wake it on completion, then draw the newly created command once.
+function wakeGaussianRender() {
+  if (!gaussian || failed || !tileset) return;
+  const primitive = tileset.gaussianSplatPrimitive;
+  if (!primitive || !tileset.statistics.selected) return;
+  const promise = primitive._sorterPromise;
+  if (promise && promise !== gaussianSortPromise) {
+    gaussianSortPromise = promise;
+    const wake = () => {
+      if (!failed && viewer && !viewer.isDestroyed()) viewer.scene.requestRender();
+    };
+    promise.then(wake, wake);
+  }
+  const changed = gaussianDrawCommand !== primitive._drawCommand;
+  gaussianDrawCommand = primitive._drawCommand;
+  // IDLE=0, WAITING=1, SORTING=2, SORTED=3, ERROR=4 in Cesium 1.136.
+  const state = primitive._sorterState;
+  if (changed || primitive._needsGaussianSplatTexture || primitive._gaussianSplatTexturePending ||
+      state === 1 || state === 3 || state === 4 || (primitive._dirty && !promise)) {
+    viewer.scene.requestRender();
+  }
+}
+
 function updateStatistics() {
   if (!tileset || failed) return;
-  const stats = tileset.statistics;
+  const activeTS = semanticViewer?.activeTileset || tileset;
+  const stats = activeTS.statistics;
   const pending = stats.numberOfPendingRequests || 0;
   const processing = stats.numberOfTilesProcessing || 0;
-  const triangles = stats.numberOfTrianglesSelected || 0;
+  const count = (gaussian ? stats.numberOfPointsSelected : stats.numberOfTrianglesSelected) || 0;
+  const visible = count > 0 && (!gaussian || gaussianDrawCommand);
   $('#selected').textContent = formatCount(stats.selected);
-  $('#triangles').textContent = formatCount(triangles);
+  $('#triangles').textContent = formatCount(count);
   if (!ready) {
     $('#loading-detail').textContent = pending + processing > 0
       ? `正在加载瓦片 · 等待 ${pending} · 解码 ${processing}`
       : '正在生成首帧';
     $('#loading-progress').style.width = `${Math.min(92, 18 + stats.numberOfTilesWithContentReady * 2)}%`;
   }
-  if (!ready && triangles > 0 && stats.selected > 0) {
+  if (!ready && visible && stats.selected > 0) {
     ready = true;
     loadedMilliseconds = Math.round(performance.now() - loadStarted);
     if (lightweight) viewer.scene.requestRenderMode = true;
@@ -119,13 +206,16 @@ function updateStatistics() {
     $('#stats').classList.add('ready');
     $('#fit').disabled = false;
     document.querySelectorAll('[data-view]').forEach(button => { button.disabled = false; });
+    measure?.setReady(tileset.asset?.extras?.visualLayers?.mode !== 'combined');
+    $('#layer-switch').disabled = false;
     modelCamera?.refreshCenter();
   }
-  if (tileset.tilesLoaded && triangles > 0 && pending === 0 && processing === 0) {
+  if (tileset.tilesLoaded && visible && pending === 0 && processing === 0) {
     $('#load-state').textContent = '已就绪';
   } else {
     $('#load-state').textContent = pending + processing > 0 ? `加载 ${pending + processing}` : '加载中';
   }
+  wakeGaussianRender();
 }
 
 function patchTextureSampling() {
@@ -167,7 +257,7 @@ function tilesetOptions(maximumScreenSpaceError) {
     cullRequestsWhileMoving: false,
     preloadFlightDestinations: true,
     preloadWhenHidden: false,
-    enablePick: !lightweight,
+    enablePick: !lightweight && !gaussian,
     enableShowOutline: false,
     enableDebugWireframe: false,
     backFaceCulling: false,
@@ -187,20 +277,23 @@ window.__OSGB_PREVIEW__ = {
       error: errorMessage || null,
       warning: warningMessage || null,
       loadedMilliseconds,
+      renderedFrames,
       tilesLoaded: Boolean(tileset?.tilesLoaded),
       selected: stats?.selected || 0,
       triangles: stats?.numberOfTrianglesSelected || 0,
+      splats: gaussian ? stats?.numberOfPointsSelected || 0 : 0,
       pending: stats?.numberOfPendingRequests || 0,
       processing: stats?.numberOfTilesProcessing || 0,
       contentReady: stats?.numberOfTilesWithContentReady || 0,
       maximumScreenSpaceError: tileset?.maximumScreenSpaceError || null,
-      mode: lightweight ? 'light' : 'faithful',
-      enablePick: lightweight ? false : true,
+      mode: gaussian ? 'gaussian' : lightweight ? 'light' : 'faithful',
+      enablePick: !lightweight && !gaussian,
       resolutionScale: viewer?.resolutionScale || 1,
       activeView,
       anisotropy,
       msaaSamples: viewer?.scene.msaaSamples || 1,
       targetFrameRate: viewer?.targetFrameRate || null,
+      semantic: semanticViewer?.state || null,
       camera: camera ? {
         position: [camera.position.x, camera.position.y, camera.position.z],
         heading: camera.heading,
@@ -210,6 +303,99 @@ window.__OSGB_PREVIEW__ = {
   },
 };
 
+function navigationSphere() {
+  const hint = tileset.asset?.extras?.navigationSphere;
+  if (!gaussian || !Array.isArray(hint) || hint.length !== 4 || !hint.every(Number.isFinite) ||
+      hint[3] <= 0 || hint[3] >= tileset.boundingSphere.radius) return;
+  const local = new C.Cartesian3(hint[0], hint[1], hint[2]);
+  const center = C.Matrix4.multiplyByPoint(tileset.root.transform, local, new C.Cartesian3());
+  if (C.Cartesian3.distance(center, tileset.boundingSphere.center) > tileset.boundingSphere.radius) return;
+  return new C.BoundingSphere(center, hint[3]);
+}
+
+function bindModel(scene, visible) {
+  const layer = tileset.asset?.extras?.visualLayers;
+  const combined = layer?.mode === 'combined';
+  $('#visual-layers').hidden = !gaussian || !layer;
+  if (gaussian && layer) {
+    $('#visual-layers').dataset.mode = layer.mode;
+    $('#layer-state').textContent = combined ? '含推测结构 · 仅供漫游' : '照片拟合层';
+    $('#layer-switch').textContent = combined ? '切回照片测量' : '显示推测结构';
+    $('#measure').title = combined ? '请切回照片拟合层后测量' : '仅对独立多视表面测量';
+  }
+  const suppliedRootTransform = tileset.root?.transform;
+  const metersEnabled = Boolean(suppliedRootTransform &&
+    !C.Matrix4.equals(suppliedRootTransform, C.Matrix4.IDENTITY));
+  if (!metersEnabled) {
+    tileset.root.transform = C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromDegrees(0, 0));
+  }
+  measure = installMeasure({
+    viewer, scene, tileset, canvas: scene.canvas, gaussian, tilesetURL, authHeaders,
+    metersEnabled: metersEnabled && !combined, notify: showNotice,
+  });
+  semanticViewer?.destroy();
+  semanticViewer = null;
+  installSemanticViewer({
+    viewer, scene, tileset, jobURL, authHeaders, token, gaussian, openOnLoad: openSemanticOnLoad, notify: showNotice,
+  }).then(ctrl => { semanticViewer = ctrl; });
+  if (lightweight) window.__lightTileset = tileset;
+  tileset.tileVisible.addEventListener(tile => visible.add(tile));
+  scene.primitives.add(tileset);
+  modelCamera = installModelCamera(viewer, tileset, {
+    navigationSphere: navigationSphere(),
+    onActivity(activity) {
+      $('#orbit-reticle').hidden = !activity;
+      if (activity) $('#viewport').classList.add('has-interacted');
+    },
+  });
+  tileset.initialTilesLoaded.addEventListener(() => modelCamera?.refreshCenter());
+  tileset.tileFailed.addEventListener(error => gaussian
+    ? setError(error.message || '高斯瓦片加载失败')
+    : showNotice('部分瓦片暂时无法加载，已跳过；可缩放后重试'));
+  tileset.loadProgress.addEventListener(updateStatistics);
+}
+
+function loadModel(url) {
+  const resource = new C.Resource({
+    url: new URL(url, location.origin).href, headers: authHeaders, retryAttempts: 3,
+  });
+  return C.Cesium3DTileset.fromUrl(resource, tilesetOptions(Number($('#quality').value)));
+}
+
+async function switchLayer(scene, visible) {
+  if (!ready || failed || !gaussian || !tileset.asset?.extras?.visualLayers) return;
+  const button = $('#layer-switch');
+  if (button.disabled) return;
+  button.disabled = true;
+  const observed = tileset.asset.extras.visualLayers.mode === 'combined';
+  const url = observed ? tilesetURL.replace(/tileset\.json$/, 'observed.json') : tilesetURL;
+  try {
+    const next = await loadModel(url);
+    const extras = next.asset?.extras;
+    if (extras?.visualLayers?.mode !== (observed ? 'observed' : 'combined') ||
+        !extras.mvsSurface || extras.mvsSurface.count !== tileset.asset.extras.mvsSurface?.count ||
+        !C.Matrix4.equals(next.root.transform, tileset.root.transform)) {
+      next.destroy();
+      throw new Error('图层坐标或测量表面不一致');
+    }
+    ready = false;
+    $('#loading').hidden = false;
+    $('#loading-progress').style.width = '0%';
+    measure.destroy();
+    modelCamera.destroy();
+    scene.primitives.remove(tileset);
+    visible.clear();
+    gaussianDrawCommand = gaussianSortPromise = undefined;
+    tileset = next;
+    bindModel(scene, visible);
+    scene.requestRender();
+  } catch (error) {
+    if (!ready) return setError(error);
+    button.disabled = false;
+    showNotice(error.message || '未能切换图层');
+  }
+}
+
 async function start() {
   if (!jobId) {
     setError('预览地址缺少任务 ID，请从转换任务列表打开。');
@@ -217,6 +403,7 @@ async function start() {
   }
   loadJobName();
   try {
+    if (gaussian) preserveSmallSplats();
     viewer = new C.Viewer('cesium', {
       animation: false,
       timeline: false,
@@ -242,8 +429,13 @@ async function start() {
       },
     });
     viewer.resolutionScale = 1;
+    if (gaussian) {
+      $('.model-name strong').textContent = t('viewer.modeGaussian');
+      $('#geometry-label').textContent = t('viewer.splats');
+      $('.quality').hidden = true;
+    }
     if (lightweight) {
-      $('.model-name strong').textContent = '轻量预览 · Cesium';
+      $('.model-name strong').textContent = t('viewer.modeLightCesium');
       $('.quality').hidden = true;
       // 首帧就绪前必须连续渲染，才能完成根节点遍历、GLB/KTX2 解码与首次相机飞行；
       // 就绪后由 updateStatistics 恢复 requestRenderMode 的按需渲染。
@@ -260,9 +452,10 @@ async function start() {
     scene.highDynamicRange = false;
     scene.logarithmicDepthBuffer = true;
     scene.postProcessStages.fxaa.enabled = true;
-    scene.backgroundColor = C.Color.fromCssColorString('#dce3e5');
+    applyStageBackdrop();
     scene.screenSpaceCameraController.minimumZoomDistance = .5;
-    scene.screenSpaceCameraController.enableCollisionDetection = true;
+    // Photo heights can be below the hidden reference ellipsoid.
+    scene.screenSpaceCameraController.enableCollisionDetection = !gaussian;
     // 保留 Cesium 默认日光；固定 ECEF 方向光会让部分地理区域逆光的模型整体偏暗。
     viewer.shadows = false;
     viewer.camera.frustum.near = .05;
@@ -274,35 +467,26 @@ async function start() {
     });
     patchTextureSampling();
     scene.renderError.addEventListener((_, error) => setError(error));
-    scene.postRender.addEventListener(updateStatistics);
+    scene.postRender.addEventListener(() => { renderedFrames++; updateStatistics(); });
 
-    const resource = new C.Resource({
-      url: new URL(tilesetURL, location.origin).href,
-      headers: authHeaders,
-      retryAttempts: 3,
-    });
-    tileset = await C.Cesium3DTileset.fromUrl(resource, tilesetOptions(Number($('#quality').value)));
-    if (lightweight) window.__lightTileset = tileset;
+    tileset = await loadModel(tilesetURL);
     refinementTransition = createRefinementTransition(scene.canvas);
     const visible = new Set();
     scene.preRender.addEventListener(() => visible.clear());
-    tileset.tileVisible.addEventListener(tile => visible.add(tile));
     scene.postRender.addEventListener(() => {
       refinementTransition.afterRender(visible, scene.camera.viewMatrix, scene.camera.frustum.projectionMatrix);
     });
-    scene.primitives.add(tileset);
-    modelCamera = installModelCamera(viewer, tileset, {
-      onActivity(activity) {
-        $('#orbit-reticle').hidden = !activity;
-        if (activity) $('#viewport').classList.add('has-interacted');
-      },
-    });
-    tileset.initialTilesLoaded.addEventListener(() => modelCamera?.refreshCenter());
-    tileset.tileFailed.addEventListener(() => showNotice('部分瓦片暂时无法加载，已跳过；可缩放后重试'));
-    tileset.loadProgress.addEventListener(updateStatistics);
-    if (lightweight) {
+    bindModel(scene, visible);
+    $('#layer-switch').addEventListener('click', () => switchLayer(scene, visible));
+    if (lightweight || gaussian || !tileset.root?.transform || C.Matrix4.equals(tileset.root.transform, C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromDegrees(0, 0)))) {
       // 等首个实际渲染帧，确保根节点包围体已参与相机定位，再执行首次飞行。
-      await new Promise(resolve => scene.postRender.addEventListener(function once() { scene.postRender.removeEventListener(once); resolve(); }));
+      await new Promise(resolve => {
+        scene.postRender.addEventListener(function once() {
+          scene.postRender.removeEventListener(once);
+          resolve();
+        });
+        scene.requestRender();
+      });
     }
     await modelCamera.flyTo('orbit');
     scene.requestRender();
@@ -312,7 +496,7 @@ async function start() {
 }
 
 $('#close').addEventListener('click', closePreview);
-$('#fit').addEventListener('click', () => setView('orbit'));
+$('#fit').addEventListener('click', () => setView(gaussian ? 'all' : 'orbit'));
 $('#fullscreen').addEventListener('click', toggleFullscreen);
 $('#retry').addEventListener('click', () => location.reload());
 document.querySelectorAll('[data-view]').forEach(button => {
@@ -328,7 +512,7 @@ $('#quality').addEventListener('input', event => {
 });
 window.addEventListener('keydown', event => {
   if (event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement) return;
-  if (event.key.toLowerCase() === 'h') setView('orbit');
+  if (event.key.toLowerCase() === 'h') setView(gaussian ? 'all' : 'orbit');
   if (event.key.toLowerCase() === 'f') toggleFullscreen();
   if (event.key === '2') setView('top');
   if (event.key === 'Escape' && !document.fullscreenElement && window.parent !== window) closePreview();
@@ -337,6 +521,8 @@ window.addEventListener('beforeunload', () => {
   clearTimeout(noticeTimer);
   refinementTransition?.dispose();
   modelCamera?.destroy();
+  measure?.destroy();
+  semanticViewer?.destroy();
   if (tileset && !tileset.isDestroyed()) tileset.trimLoadedTiles();
   if (viewer && !viewer.isDestroyed()) viewer.destroy();
 });
