@@ -35,7 +35,7 @@ import (
 const defaultCompatHTTPSAddr = "0.0.0.0:42225"
 
 // version 由构建参数覆盖。
-var version = "0.2.0"
+var version = "0.3.0"
 
 func appVersion() string {
 	if v := strings.TrimSpace(mygo.App.Version()); v != "" && v != "0.0.0" {
@@ -128,7 +128,15 @@ func run() error {
 	if !features.Available {
 		return fmt.Errorf("%s（请解压完整分发包并保留 bin 目录；--doctor 可查看检查结果）", features.Detail)
 	}
-	if runtime.GOOS == "windows" && !*headless && !*browser && !mygo.WebViewAvailable() {
+	desktopMode := !*headless && !*browser
+	if desktopMode {
+		mygo.App.SetName(desktop.AppName)
+		if *dataDir == "" && !mygo.App.RequestSingleInstanceLock() {
+			// 已有运行中的 JingGou 实例，已唤醒其主窗口，本次启动直接退出。
+			return nil
+		}
+	}
+	if runtime.GOOS == "windows" && desktopMode && !mygo.WebViewAvailable() {
 		return errors.New("未检测到 Microsoft WebView2 Runtime。\n\n可运行本目录的 Start Browser.cmd，无需安装 WebView2。\n如需桌面窗口，可从 https://go.microsoft.com/fwlink/p/?LinkId=2124703 下载微软安装器，以普通用户身份运行；无需选择“以管理员身份运行”。企业策略可能限制安装")
 	}
 
@@ -139,6 +147,9 @@ func run() error {
 		}
 		*dataDir = def
 	}
+	logDir, closeAppLog := setupAppLogging(*dataDir)
+	defer closeAppLog()
+	log.Printf("JingGou %s (%s/%s) 启动，数据目录：%s", currentVersion, runtime.GOOS, runtime.GOARCH, *dataDir)
 	ffmpegName := "ffmpeg"
 	if runtime.GOOS == "windows" {
 		ffmpegName += ".exe"
@@ -164,7 +175,7 @@ func run() error {
 	var picker *desktop.Picker
 	var checkUpdates func()
 	var updaterStatus func() api.UpdaterInfo
-	if !*headless && !*browser {
+	if desktopMode {
 		picker = &desktop.Picker{}
 		updateSource := newGitHubUpdateSource(updateGitHubRepo)
 		mygo.Updater.SetSource(updateSource)
@@ -173,9 +184,13 @@ func run() error {
 		mygo.Use(updater.Plugin)
 		if runtime.GOOS == "darwin" {
 			mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
-				{Label: "OSGB 转 3D Tiles", Submenu: []*mygo.MenuItem{
+				{Label: desktop.AppName, Submenu: []*mygo.MenuItem{
 					{Role: mygo.RoleAbout},
 					updater.MenuItem(),
+					mygo.Separator(),
+					{Role: mygo.RoleHide},
+					{Role: mygo.RoleHideOthers},
+					{Role: mygo.RoleUnhide},
 					mygo.Separator(),
 					{Role: mygo.RoleQuit},
 				}},
@@ -233,6 +248,7 @@ func run() error {
 		Version:       currentVersion,
 		Token:         *token,
 		DataDir:       *dataDir,
+		LogDir:        logDir,
 		MaxParallel:   manager.MaxParallel(),
 		Desktop:       picker != nil,
 		HTTPSAddr:     primaryHTTPSAddr,
@@ -314,7 +330,29 @@ func run() error {
 		<-ctx.Done()
 		return nil
 	}
-	return desktop.RunWithPicker(ctx, desktop.Options{URL: url}, picker)
+	effectiveHTTPS := primaryHTTPSAddr
+	if compatHTTPSAddr != "" {
+		effectiveHTTPS = managed.Addr().String()
+	}
+	openLogs := func() error {
+		if logDir == "" {
+			return errors.New("未配置日志目录")
+		}
+		if err := os.MkdirAll(logDir, 0o755); err != nil {
+			return err
+		}
+		return mygo.Shell.OpenPath(logDir)
+	}
+	return desktop.RunWithPicker(ctx, desktop.Options{
+		URL:          url,
+		Title:        desktop.AppName,
+		DataDir:      *dataDir,
+		LogDir:       logDir,
+		HTTPSAddr:    effectiveHTTPS,
+		Jobs:         manager,
+		CheckUpdates: checkUpdates,
+		OpenLogs:     openLogs,
+	}, picker)
 }
 
 func pageURL(addr net.Addr, token string, https bool) string {

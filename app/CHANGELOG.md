@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.3.0
+
+- Upgrade desktop shell to `mygo v0.11.1` with menu-bar/system-tray residency, sleep & App Nap inhibition while jobs are running, single-instance window focus, remembered window geometry, native job notifications, and rotating logs (`<DataDir>/logs/app.log` + Settings open-logs action).
+- Add Mavic 4 Pro `djmd` embedded flight telemetry parsing and attitude/elevation metadata extraction in `app/internal/videoframes`.
+- Add photo set triage (`app/internal/photoset`) with EXIF inspection and automatic rejection of hovering photo sets lacking spatial baseline in `photo-params` preparation.
+- Unify cross-platform subprocess handling under `app/internal/process` and include native `geometricError` (`extent/25`) and single-root `--rebuild-top` LOD overview fixes.
+
 ## v0.2.0
 
 - Add Go/MyGo local desktop workbench and HTTP(S) task server (`app/cmd/osgb-tiles-app`).

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/muq9738/jinggou/app/internal/jobs"
+	"github.com/muq9738/jinggou/app/internal/process"
 	"github.com/muq9738/jinggou/app/internal/videoframes"
 )
 
@@ -111,8 +112,7 @@ func (e *Exec) Features() Features {
 		e.features.Path = path
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, path, "--capabilities")
-		configureCommand(cmd)
+		cmd := process.CommandContext(ctx, path, "--capabilities")
 		output, err := cmd.Output()
 		if err != nil {
 			detail := err.Error()
@@ -287,8 +287,7 @@ func (e *Exec) Convert(ctx context.Context, spec jobs.Spec, control jobs.Control
 	if spec.TextureFormat != "original" {
 		args = append(args, "--texture-format", spec.TextureFormat)
 	}
-	command := exec.CommandContext(ctx, features.Path, args...)
-	configureCommand(command)
+	command := process.CommandContext(ctx, features.Path, args...)
 	// 各平台使用同一合作取消协议；超过宽限期才由 os/exec 强制结束。
 	command.Cancel = func() error {
 		if err := os.WriteFile(cancelFile, nil, 0o600); err != nil {

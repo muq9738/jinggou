@@ -6,7 +6,7 @@ English · [简体中文](README.zh-CN.md)
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-27845f)](LICENSE)
 [![3D Tiles: 1.1](https://img.shields.io/badge/3D%20Tiles-1.1-3565d4)](native/SPEC.md)
-[![Version: v0.2.0](https://img.shields.io/badge/version-v0.2.0-0969da)](VERSION)
+[![Version: v0.3.0](https://img.shields.io/badge/version-v0.3.0-0969da)](VERSION)
 [![Cesium: 1.136](https://img.shields.io/badge/Cesium-1.136-6c5ce7)](app/web/vendor/cesium/SOURCE.json)
 
 ## Why JingGou?
@@ -60,7 +60,7 @@ See [`native/SPEC.md`](native/SPEC.md) and [`native/README.md`](native/README.md
 
 - [x] **v0.1**: Native C++17 OSGB → 3D Tiles 1.1 engine, GeoTIFF orthophoto, checkpoints, lightweight `--preview`, and verification oracle suite
 - [x] **v0.2**: Local Go/MyGo desktop workbench, HTTP(S) job queue, video frame extraction, and offline Cesium 1.136 / Three.js viewer (`app/`)
-- [ ] **v0.3**: Workstation desktop polish (tray residency, sleep inhibition, rotating logs) & drone intake pipeline (Mavic 4 Pro `djmd` telemetry, photo set triage & hovering-set rejection)
+- [x] **v0.3**: Workstation desktop polish (tray residency, sleep inhibition, rotating logs) & drone intake pipeline (Mavic 4 Pro `djmd` telemetry, photo set triage & hovering-set rejection)
 - [ ] **v0.4**: Interactive 3D surface & ridge measurement tools inside the offline Cesium viewer
 - [ ] **v0.5**: Local photo-to-textured-mesh (3D Tiles) reconstruction pipeline (`COLMAP` / `OpenMVS` / `texrecon`) & modular in-app engine manager
 - [ ] **v0.6**: Local photo-to-3D Gaussian Splatting (`Brush` / CUDA `gsplat`) with separated Mesh & 3DGS workspaces

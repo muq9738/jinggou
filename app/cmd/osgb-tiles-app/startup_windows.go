@@ -13,6 +13,6 @@ func showStartupError(err error) {
 		return
 	}
 	message, _ := windows.UTF16PtrFromString(err.Error())
-	title, _ := windows.UTF16PtrFromString("OSGB 转 3D Tiles — 启动失败")
+	title, _ := windows.UTF16PtrFromString("JingGou — 启动失败")
 	windows.MessageBox(0, message, title, windows.MB_OK|windows.MB_ICONERROR|windows.MB_SETFOREGROUND)
 }

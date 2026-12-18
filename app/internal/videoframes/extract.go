@@ -9,17 +9,30 @@ import (
 	"io"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
+
+	"github.com/muq9738/jinggou/app/internal/process"
 )
 
 var showFrame = regexp.MustCompile(`\bn:\s*(\d+)\s+pts:\s*[-\d]+\s+pts_time:([^\s]+).*?\bs:(\d+)x(\d+)`)
 
+func codecThreads() string {
+	n := runtime.NumCPU() / 2
+	if n < 1 {
+		n = 1
+	}
+	if n > 4 {
+		n = 4
+	}
+	return strconv.Itoa(n)
+}
+
 func inputArgs(path string) []string {
-	return []string{"-hide_banner", "-nostdin", "-nostats", "-threads", "1", "-filter_threads", "1", "-protocol_whitelist", "file,pipe", "-f", "mov", "-i", path, "-map", "0:V:0"}
+	return []string{"-hide_banner", "-nostdin", "-nostats", "-threads", codecThreads(), "-filter_threads", "2", "-protocol_whitelist", "file,pipe", "-f", "mov", "-i", path, "-map", "0:V:0"}
 }
 func ValidInput(path string) bool {
 	if !filepath.IsAbs(path) || !strings.EqualFold(filepath.Ext(path), ".mp4") {
@@ -36,7 +49,7 @@ type FramePreview struct {
 
 func Preview(ctx context.Context, ff, path string) (FramePreview, error) {
 	args := append(inputArgs(path), "-frames:v", "1", "-vf", "showinfo=checksum=0,scale=w='min(960,iw)':h=-2", "-c:v", "mjpeg", "-threads", "1", "-q:v", "3", "-f", "image2pipe", "pipe:1")
-	cmd := exec.CommandContext(ctx, ff, args...)
+	cmd := process.CommandContext(ctx, ff, args...)
 	var log bytes.Buffer
 	cmd.Stderr = &log
 	b, err := cmd.Output()
@@ -86,7 +99,7 @@ func scan(ctx context.Context, ff, path string, state *selectionCheckpoint, cont
 		filter = fmt.Sprintf("trim=start_frame=%d,%s", first, filter)
 	}
 	args := append(inputArgs(path), "-vf", filter, "-fps_mode", "passthrough", "-threads", "1", "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1")
-	cmd := exec.CommandContext(ctx, ff, args...)
+	cmd := process.CommandContext(ctx, ff, args...)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
@@ -152,6 +165,7 @@ func scan(ctx context.Context, ff, path string, state *selectionCheckpoint, cont
 		return fmt.Errorf("视频解码失败：%w", err)
 	}
 	s.flush()
+	s.Tail = nil
 	if len(s.Selected) == 0 {
 		return fmt.Errorf("未读到可建模的视频帧")
 	}
@@ -169,12 +183,14 @@ func indices(frames []candidate) string {
 }
 func exportOriginal(ctx context.Context, ff, path, dir string, selected []candidate) error {
 	script := filepath.Join(dir, "selection.txt")
-	chain := "select='" + indices(selected) + "'"
+	// Convert broadcast TV-range BT.709 video explicitly to full-range BT.601
+	// so standard JPEG decoders (including DJI Terra) match the true colors and tone.
+	chain := "select='" + indices(selected) + "',scale=out_range=full:out_color_matrix=bt601,format=yuvj420p"
 	if err := os.WriteFile(script, []byte(chain), 0600); err != nil {
 		return err
 	}
-	args := append(inputArgs(path), "-v", "error", "-/filter:v", script, "-fps_mode", "passthrough", "-threads", "1", "-q:v", "2", "-huffman", "default", "-f", "image2", "-start_number", "0", "%08d.jpg")
-	cmd := exec.CommandContext(ctx, ff, args...)
+	args := append(inputArgs(path), "-v", "error", "-/filter:v", script, "-fps_mode", "passthrough", "-threads", codecThreads(), "-qmin", "1", "-q:v", "1", "-huffman", "default", "-f", "image2", "-start_number", "0", "%08d.jpg")
+	cmd := process.CommandContext(ctx, ff, args...)
 	cmd.Dir = dir
 	if data, e := cmd.CombinedOutput(); e != nil {
 		return fmt.Errorf("JPEG 导出失败：%w %s", e, strings.TrimSpace(string(data)))
@@ -190,6 +206,15 @@ type Options struct {
 
 func Extract(ctx context.Context, ff, path, parent string, roi *Region, progress func(Progress)) (Result, error) {
 	return ExtractControlled(ctx, ff, path, parent, Options{Region: roi}, Control{}, progress)
+}
+
+func hasMetricPosition(cues []position) bool {
+	for _, cue := range cues {
+		if cue.absoluteAltitude != nil || cue.relativeAltitude != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func ExtractControlled(ctx context.Context, ff, path, parent string, options Options, control Control, progress func(Progress)) (result Result, err error) {
@@ -235,6 +260,37 @@ func ExtractControlled(ctx context.Context, ff, path, parent string, options Opt
 	if len(s.Selected) < 2 {
 		return result, fmt.Errorf("只有一个有效视角，无法用于多视角建模")
 	}
+	meta := videoMeta{
+		model:     cameraModel(path),
+		createdAt: videoCreationTime(path),
+	}
+	cues := subtitles(ctx, ff, path)
+	if !hasMetricPosition(cues) {
+		dataCues, dataModel, dataProduct := dataTrackPositions(ctx, ff, path)
+		if len(dataCues) > 0 {
+			cues = dataCues
+			if meta.model == "" {
+				meta.model = dataModel
+			}
+			if meta.productName == "" {
+				meta.productName = dataProduct
+			}
+		}
+	}
+	framePositions := make([]*position, len(s.Selected))
+	positioned, ci := 0, 0
+	for i, f := range s.Selected {
+		for ci < len(cues) && cues[ci].end <= f.MS {
+			ci++
+		}
+		if ci < len(cues) && cues[ci].start <= f.MS && (cues[ci].absoluteAltitude != nil || cues[ci].relativeAltitude != nil) {
+			framePositions[i] = &cues[ci]
+			positioned++
+		}
+	}
+	if positioned == 0 {
+		return result, fmt.Errorf("选中帧没有可读取的逐时经纬度和高度，无法保证米制尺度；请使用包含 DJI 字幕或 djmd 飞行记录的原始视频")
+	}
 	var targetW, targetH int
 	upscale := options.SuperResolution
 	if options.Fit4K {
@@ -253,9 +309,6 @@ func ExtractControlled(ctx context.Context, ff, path, parent string, options Opt
 	if err != nil {
 		return result, err
 	}
-	model := cameraModel(path)
-	cues := subtitles(ctx, ff, path)
-	ci := 0
 	stem := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	if options.Fit4K && upscale {
 		stem += "_4k"
@@ -277,18 +330,14 @@ func ExtractControlled(ctx context.Context, ff, path, parent string, options Opt
 			return result, e
 		}
 		result.Width, result.Height = config.Width, config.Height
-		for ci < len(cues) && cues[ci].end <= f.MS {
-			ci++
-		}
-		var pos *position
-		if ci < len(cues) && cues[ci].start <= f.MS {
-			pos = &cues[ci]
+		pos := framePositions[i]
+		if pos != nil {
 			result.Positioned++
-			if pos.relative {
+			if pos.absoluteAltitude == nil {
 				result.Relative++
 			}
 		}
-		segments := metadata(model, pos, config.Width, config.Height, f.MS)
+		segments := frameMetadata(meta, pos, config.Width, config.Height, f.MS)
 		filename := fmt.Sprintf("%s_frame_%09d.jpg", stem, f.MS)
 		names = append(names, filename)
 		name := filepath.Join(dir, filename)

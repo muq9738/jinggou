@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -50,6 +51,8 @@ type Options struct {
 	FFmpeg    string
 	// Reveal 只在桌面模式下提供，用于在文件管理器中显示输出目录。
 	Reveal func(path string) error
+	// LogDir 是桌面运行日志目录（通常为 <DataDir>/logs）。
+	LogDir string
 	// CheckUpdates 只在桌面打包模式下提供，触发版本检查窗口。
 	CheckUpdates func()
 	// UpdaterStatus 返回自动更新当前配置与检测到的最新版本。
@@ -100,6 +103,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /api/doctor", s.handleDoctor)
 	mux.HandleFunc("POST /api/check-updates", s.handleCheckUpdates)
+	mux.HandleFunc("POST /api/open-logs", s.handleOpenLogs)
 	mux.HandleFunc("POST /api/video/pick", s.handleVideoPick)
 	mux.HandleFunc("POST /api/video/preview", s.handleVideoPreview)
 	mux.HandleFunc("POST /api/pick-directory", s.handlePickDirectory)
@@ -191,6 +195,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, _ *http.Request) {
 		"videoPickerAvailable": s.options.PickVideo != nil,
 		"pickerAvailable":      s.options.Picker != nil,
 		"revealAvailable":      s.options.Reveal != nil,
+		"openLogsAvailable":    s.options.Reveal != nil && s.logDir() != "",
 		"queueLimits":          s.options.Manager.QueueLimits(),
 		"conversionDefaults":   s.options.Manager.ConversionDefaults(),
 		"maxParallel":          s.options.MaxParallel,
@@ -219,6 +224,7 @@ func (s *Server) handleDoctor(w http.ResponseWriter, _ *http.Request) {
 		"version":         s.options.Version,
 		"platform":        runtime.GOOS + "/" + runtime.GOARCH,
 		"dataDir":         s.options.DataDir,
+		"logDir":          s.logDir(),
 		"dataDirWritable": writable,
 		"httpsAddr":       s.httpsAddress(),
 		"sidecar":         features,
@@ -230,6 +236,16 @@ func (s *Server) handleDoctor(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, payload)
 }
 
+func (s *Server) logDir() string {
+	if s.options.LogDir != "" {
+		return s.options.LogDir
+	}
+	if s.options.DataDir != "" {
+		return filepath.Join(s.options.DataDir, "logs")
+	}
+	return ""
+}
+
 func (s *Server) handleCheckUpdates(w http.ResponseWriter, _ *http.Request) {
 	if s.options.CheckUpdates == nil {
 		writeError(w, http.StatusNotImplemented, "当前运行模式未启用内置自动更新")
@@ -237,6 +253,31 @@ func (s *Server) handleCheckUpdates(w http.ResponseWriter, _ *http.Request) {
 	}
 	s.options.CheckUpdates()
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "checking"})
+}
+
+func (s *Server) handleOpenLogs(w http.ResponseWriter, r *http.Request) {
+	if !LocalSettingsRequest(r) {
+		writeError(w, http.StatusForbidden, "请从本机设置页面打开日志目录")
+		return
+	}
+	if s.options.Reveal == nil {
+		writeError(w, http.StatusNotImplemented, "当前模式不支持打开文件管理器")
+		return
+	}
+	dir := s.logDir()
+	if dir == "" {
+		writeError(w, http.StatusNotFound, "未配置日志目录")
+		return
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		writeError(w, http.StatusInternalServerError, "无法创建日志目录："+err.Error())
+		return
+	}
+	if err := s.options.Reveal(dir); err != nil {
+		writeError(w, http.StatusInternalServerError, "无法打开日志目录："+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"path": dir})
 }
 
 func (s *Server) handlePickDirectory(w http.ResponseWriter, r *http.Request) {

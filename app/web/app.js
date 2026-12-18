@@ -819,6 +819,14 @@ async function triggerUpdateCheck() {
   }
 }
 
+async function openLogsDirectory() {
+  try {
+    await api('/api/open-logs', { method: 'POST', headers: { 'X-Jinggou-Settings': '1' } })
+  } catch (error) {
+    notify('打开日志目录失败：' + error.message, true)
+  }
+}
+
 async function loadDoctor() {
   const container = $('#doctor-body')
   try {
@@ -830,6 +838,7 @@ async function loadDoctor() {
       ['HTTPS 监听地址', report.httpsAddr || '未启用'],
       ['自动更新', formatUpdaterStatus(report.updater)],
       ['数据目录', report.dataDir],
+      ...(report.logDir ? [['日志目录', report.logDir]] : []),
       ['转换器', sidecar.path || '未找到'],
       ['进度来源', sidecar.jsonEvents ? '结构化事件' : '输出文件估算'],
       ['写入权限', report.dataDirWritable ? '可写' : '不可写'],
@@ -898,6 +907,12 @@ async function bootstrap() {
       $('#app-version').textContent = 'v' + state.config.version
     }
     syncUpdaterUI(state.config.updater)
+    if ($('#open-logs')) {
+      $('#open-logs').hidden = !state.config.openLogsAvailable
+      if (state.config.openLogsAvailable) {
+        $('#open-logs').addEventListener('click', openLogsDirectory)
+      }
+    }
     if (state.config.updaterAvailable) {
       if ($('#check-updates')) $('#check-updates').addEventListener('click', triggerUpdateCheck)
       if ($('#sidebar-update')) $('#sidebar-update').addEventListener('click', triggerUpdateCheck)

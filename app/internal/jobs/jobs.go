@@ -186,6 +186,7 @@ type Manager struct {
 	preparing map[string]Spec
 	closed    bool
 	subs      map[string]map[int]chan Notification
+	allSubs   map[int]chan Notification
 	nextSub   int
 	wg        sync.WaitGroup
 	unlock    func()
@@ -226,6 +227,7 @@ func New(cfg Config) (*Manager, error) {
 		records: map[string]*record{},
 		queues:  make(map[string]*toolQueue), defaults: hostDefaults(cfg.MaxParallel), preparing: make(map[string]Spec),
 		subs:    map[string]map[int]chan Notification{},
+		allSubs: map[int]chan Notification{},
 		workDir: cfg.DataDir,
 	}
 	if capable, ok := cfg.Runner.(pauseResumeRunner); ok {
@@ -608,6 +610,21 @@ func (m *Manager) Subscribe(id string) (<-chan Notification, func(), error) {
 	}, nil
 }
 
+// SubscribeAll 订阅全部任务的状态与进度变更（不含逐行日志），用于桌面托盘、防休眠与系统通知。
+func (m *Manager) SubscribeAll() (<-chan Notification, func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.nextSub++
+	key := m.nextSub
+	ch := make(chan Notification, subscriberBuffer*2)
+	m.allSubs[key] = ch
+	return ch, func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		delete(m.allSubs, key)
+	}
+}
+
 // Close 停止接收新任务、取消运行中的转换并关闭日志文件。
 func (m *Manager) Close() {
 	m.mu.Lock()
@@ -877,6 +894,26 @@ func (m *Manager) notifyLocked(rec *record, kind string, line *Line) {
 		case ch <- Notification{Kind: kind, Sequence: rec.seq, Job: rec.job, Line: line}:
 		default:
 			// 订阅者落后时丢弃，客户端可凭 Sequence 重新查询日志。
+		}
+	}
+	if kind != "log" {
+		summary := Notification{Kind: kind, Sequence: rec.seq, Job: rec.job}
+		for _, ch := range m.allSubs {
+			select {
+			case ch <- summary:
+			default:
+				if kind == "state" {
+					// 状态跃迁优先于积压的进度事件：腾出一个槽位再投递。
+					select {
+					case <-ch:
+					default:
+					}
+					select {
+					case ch <- summary:
+					default:
+					}
+				}
+			}
 		}
 	}
 }

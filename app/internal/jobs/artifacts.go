@@ -14,6 +14,27 @@ import (
 
 const retention = 7 * 24 * time.Hour
 
+// PublishDirectory moves a finished job into place. Windows cannot replace
+// an empty directory with Rename. Remove only an empty directory, never a file.
+func PublishDirectory(stage, output string) error {
+	if st, err := os.Lstat(output); err == nil {
+		if !st.IsDir() {
+			return errors.New("输出位置已被占用")
+		}
+		if err := os.Remove(output); err != nil {
+			return err
+		}
+		if err := os.Rename(stage, output); err != nil {
+			_ = os.Mkdir(output, st.Mode().Perm())
+			return err
+		}
+		return nil
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	return os.Rename(stage, output)
+}
+
 type artifactFile struct {
 	Name     string
 	Size     int64

@@ -32,7 +32,8 @@ func TestExtractionWithTimedGPS(t *testing.T) {
 	if err != nil {
 		t.Skip("FFmpeg unavailable")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	// The test runs multiple complete extractions, including a resumed fusion pass under -race.
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	dir := t.TempDir()
 	sub := filepath.Join(dir, "position.srt")
@@ -142,6 +143,27 @@ func TestExtractionWithTimedGPS(t *testing.T) {
 	}
 }
 
+func TestExtractionRejectsMissingPosition(t *testing.T) {
+	ff, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("FFmpeg unavailable")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "without-telemetry.mp4")
+	if data, err := exec.CommandContext(t.Context(), ff, "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=10:duration=2", "-c:v", "mpeg4", path).CombinedOutput(); err != nil {
+		t.Fatalf("fixture: %v %s", err, data)
+	}
+	photos := filepath.Join(dir, "photos")
+	_, err = Extract(t.Context(), ff, path, photos, nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "经纬度和高度") {
+		t.Fatalf("expected missing metric position error, got %v", err)
+	}
+	entries, readErr := os.ReadDir(photos)
+	if readErr != nil || len(entries) != 0 {
+		t.Fatalf("unpositioned extraction published files: %v %v", entries, readErr)
+	}
+}
+
 func TestPublishConflictPreservesExistingFiles(t *testing.T) {
 	stage, photos := t.TempDir(), t.TempDir()
 	names := []string{"a.jpg", "b.jpg", "c.jpg"}
@@ -184,7 +206,8 @@ func TestStillViewDoesNotAccumulatePhotos(t *testing.T) {
 func TestTimedSubtitleFormats(t *testing.T) {
 	s := "1\n00:00:00,100 --> 00:00:00,600\n[latitude: -30.1] [longitude: 120.5] [rel_alt: 10.5 abs_alt: 23.7]\n\n2\n00:00:00,700 --> 00:00:01,000\nGPS (-, -, 3), H 8m\n"
 	c := parseCues(s)
-	if len(c) != 1 || c[0].start != 100 || c[0].end != 600 || c[0].height != 23.7 || c[0].relative || c[0].lat != -30.1 {
+	if len(c) != 1 || c[0].start != 100 || c[0].end != 600 || c[0].lat != -30.1 ||
+		c[0].absoluteAltitude == nil || *c[0].absoluteAltitude != 23.7 || c[0].relativeAltitude == nil || *c[0].relativeAltitude != 10.5 {
 		t.Fatalf("%+v", c)
 	}
 }

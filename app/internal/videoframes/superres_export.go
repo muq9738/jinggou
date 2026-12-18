@@ -12,6 +12,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/muq9738/jinggou/app/internal/process"
 )
 
 const neighborRadius = 2
@@ -53,7 +55,7 @@ func exportSuperResolved(ctx context.Context, ff, path, dir string, state *selec
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	args := append(inputArgs(path), "-v", "error", "-/filter:v", script, "-fps_mode", "passthrough", "-threads", "1", "-color_range", "pc", "-f", "yuv4mpegpipe", "pipe:1")
-	cmd := exec.CommandContext(ctx, ff, args...)
+	cmd := process.CommandContext(ctx, ff, args...)
 	var log bytes.Buffer
 	cmd.Stderr = &log
 	pipe, err := cmd.StdoutPipe()
@@ -85,7 +87,7 @@ func exportSuperResolved(ctx context.Context, ff, path, dir string, state *selec
 	var encoderLog bytes.Buffer
 	if targetW > 0 && (targetW != 2*w || targetH != 2*h) {
 		filter := fmt.Sprintf("scale=%d:%d:flags=lanczos:in_range=full:out_range=full", targetW, targetH)
-		encoder = exec.CommandContext(ctx, ff, "-hide_banner", "-v", "error", "-filter_threads", "1", "-f", "rawvideo", "-pixel_format", "yuv420p", "-video_size", fmt.Sprintf("%dx%d", 2*w, 2*h), "-i", "pipe:0", "-vf", filter, "-threads", "1", "-pix_fmt", "yuvj420p", "-q:v", "2", "-huffman", "default", "-start_number", "0", "%08d.jpg")
+		encoder = process.CommandContext(ctx, ff, "-hide_banner", "-v", "error", "-filter_threads", "2", "-f", "rawvideo", "-pixel_format", "yuv420p", "-video_size", fmt.Sprintf("%dx%d", 2*w, 2*h), "-i", "pipe:0", "-vf", filter, "-threads", codecThreads(), "-pix_fmt", "yuvj420p", "-qmin", "1", "-q:v", "1", "-huffman", "default", "-start_number", "0", "%08d.jpg")
 		encoder.Dir, encoder.Stderr = dir, &encoderLog
 		input, err = encoder.StdinPipe()
 		if err != nil {
@@ -152,7 +154,7 @@ func exportSuperResolved(ctx context.Context, ff, path, dir string, state *selec
 			if err != nil {
 				return 0, err
 			}
-			err = jpeg.Encode(file, out, &jpeg.Options{Quality: 96})
+			err = jpeg.Encode(file, out, &jpeg.Options{Quality: 97})
 			closeErr := file.Close()
 			if err != nil {
 				return 0, err

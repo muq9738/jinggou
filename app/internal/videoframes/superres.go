@@ -74,12 +74,18 @@ func registrationPlane(f *image.YCbCr) *image.Gray {
 	return g
 }
 
-// Estimate translation from a sparse patch, then refine the integer minimum
-// of squared error in both axes. Reject weak, repeated, and out-of-range matches.
-func registerPatch(ref, other *image.Gray, x, y int) (dx, dy float64, ok bool) {
+// Estimate translation from a sparse patch around a coarse global prior
+// (initDX, initDY), then refine the integer minimum of squared error in both
+// axes. Reject weak, repeated, and out-of-range matches.
+func registerPatch(ref, other *image.Gray, x, y int, initDX, initDY float64) (dx, dy float64, ok bool) {
 	const radius, patch = 5, 9
 	w, h := ref.Rect.Dx(), ref.Rect.Dy()
-	if x < radius+patch || x >= w-radius-patch || y < radius+patch || y >= h-radius-patch {
+	baseX, baseY := int(math.Round(initDX)), int(math.Round(initDY))
+	if x < patch+1 || x >= w-patch-1 || y < patch+1 || y >= h-patch-1 {
+		return
+	}
+	ox, oy := x+baseX, y+baseY
+	if ox < radius+patch || ox >= w-radius-patch || oy < radius+patch || oy >= h-radius-patch {
 		return
 	}
 	var sample [49]int
@@ -103,7 +109,7 @@ func registerPatch(ref, other *image.Gray, x, y int) (dx, dy float64, ok bool) {
 	best, bx, by := math.MaxInt, 0, 0
 	for sy := -radius; sy <= radius; sy++ {
 		for sx := -radius; sx <= radius; sx++ {
-			offset := sy*other.Stride + sx
+			offset := (baseY+sy)*other.Stride + (baseX + sx)
 			cost := 0
 			for k, v := range sample {
 				d := v - int(other.Pix[offsets[k]+offset])
@@ -135,7 +141,7 @@ func registerPatch(ref, other *image.Gray, x, y int) (dx, dy float64, ok bool) {
 	ix, iy := bx+radius, by+radius
 	fx := refine(costs[iy][ix-1], costs[iy][ix+1])
 	fy := refine(costs[iy-1][ix], costs[iy+1][ix])
-	dx, dy = float64(bx)+fx, float64(by)+fy
+	dx, dy = float64(baseX+bx)+fx, float64(baseY+by)+fy
 	// Joint Lucas–Kanade refinement accounts for correlation between x and y
 	// gradients (particularly important for a diagonal edge).
 	for iter := 0; iter < 4; iter++ {
@@ -163,14 +169,14 @@ func registerPatch(ref, other *image.Gray, x, y int) (dx, dy float64, ok bool) {
 		stepX, stepY := (yy*xt-xy*yt)/det, (xx*yt-xy*xt)/det
 		dx += min(.5, max(-.5, stepX))
 		dy += min(.5, max(-.5, stepY))
-		if math.Abs(dx) >= radius || math.Abs(dy) >= radius {
+		if math.Abs(dx-float64(baseX)) >= radius || math.Abs(dy-float64(baseY)) >= radius {
 			return 0, 0, false
 		}
 		if math.Abs(stepX)+math.Abs(stepY) < .015 {
 			break
 		}
 	}
-	if math.Abs(dx-math.Round(dx))+math.Abs(dy-math.Round(dy)) < .12 {
+	if math.Abs(dx-math.Round(dx))+math.Abs(dy-math.Round(dy)) < .05 {
 		return 0, 0, false
 	}
 	return dx, dy, true
@@ -237,9 +243,18 @@ func fuse2x(ctx context.Context, ref *image.YCbCr, neighbors []*image.YCbCr) (*i
 	base := append([]byte(nil), dst.Y...)
 	used := false
 	refGray := registrationPlane(ref)
+	refThumb := thumbnailStrided(ref.Y, ref.YStride, w, h)
 	gray := make([]*image.Gray, len(neighbors))
+	initShifts := make([]shift, len(neighbors))
 	for i, f := range neighbors {
 		gray[i] = registrationPlane(f)
+		otherThumb := thumbnailStrided(f.Y, f.YStride, w, h)
+		if gShift, _, ok := motion(refThumb, otherThumb, whole); ok {
+			gx, gy := gShift.dx*float64(w), gShift.dy*float64(h)
+			if math.Abs(gx) <= float64(w)/6 && math.Abs(gy) <= float64(h)/6 {
+				initShifts[i] = shift{dx: gx, dy: gy}
+			}
+		}
 	}
 	for y := 0; y < h; y += fusionTile {
 		if err := ctx.Err(); err != nil {
@@ -251,7 +266,7 @@ func fuse2x(ctx context.Context, ref *image.YCbCr, neighbors []*image.YCbCr) (*i
 			var tile tileAccumulator
 			matched := false
 			for j, other := range neighbors {
-				dx, dy, ok := registerPatch(refGray, gray[j], x+tw/2, y+th/2)
+				dx, dy, ok := registerPatch(refGray, gray[j], x+tw/2, y+th/2, initShifts[j].dx, initShifts[j].dy)
 				if !ok {
 					continue
 				}

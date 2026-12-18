@@ -1,19 +1,15 @@
 //go:build windows
 
-package runner
+package process
 
 import (
-	"os/exec"
 	"testing"
 
 	"golang.org/x/sys/windows"
 )
 
-func TestConfigureCommandHidesConsoleWindow(t *testing.T) {
-	configureCommand(nil)
-
-	cmd := exec.Command("osgb-tiles.exe", "--capabilities")
-	configureCommand(cmd)
+func TestCommandContextHidesConsoleWindow(t *testing.T) {
+	cmd := CommandContext(t.Context(), "ffmpeg.exe", "-version")
 	if cmd.SysProcAttr == nil {
 		t.Fatal("SysProcAttr should not be nil")
 	}

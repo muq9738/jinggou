@@ -55,8 +55,8 @@ func TestAnonymousPrereleaseUpdate(t *testing.T) {
 
 func TestChinaAutoProxyRaceAndFallback(t *testing.T) {
 
-	const archiveURL = "https://github.invalid/muq9738/jinggou/releases/download/v0.2.0/jinggou-0.2.0-windows-amd64.tar.gz"
-	const manifestPayload = `{"version":"0.2.0","url":"` + archiveURL + `","size":16,"signature":"sig"}`
+	const archiveURL = "https://github.invalid/muq9738/jinggou/releases/download/v0.3.1/osgb-tiles-0.3.1-windows-amd64.tar.gz"
+	const manifestPayload = `{"version":"0.3.1","url":"` + archiveURL + `","size":16,"signature":"sig"}`
 	const archivePayload = "verified-archive"
 
 	var proxySawAuth bool
@@ -155,7 +155,7 @@ func TestChinaAutoProxyRaceAndFallback(t *testing.T) {
 
 func TestChinaProxyAllFailFallsBackToDirectGitHub(t *testing.T) {
 
-	const manifestPayload = `{"version":"0.2.0","url":"https://github.invalid/muq9738/jinggou/releases/download/v0.2.0/a.tar.gz","size":4,"signature":"sig"}`
+	const manifestPayload = `{"version":"0.3.1","url":"https://github.invalid/muq9738/jinggou/releases/download/v0.3.1/a.tar.gz","size":4,"signature":"sig"}`
 
 	deadProxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "down", http.StatusBadGateway)

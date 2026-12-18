@@ -80,6 +80,25 @@ func TestArtifactCleanupRequiresLocalSettingsRequest(t *testing.T) {
 	}
 }
 
+func TestOpenLogsRequiresLocalSettingsRequest(t *testing.T) {
+	logDir := filepath.Join(t.TempDir(), "logs")
+	var opened string
+	server, _ := newTestServer(t, Options{
+		LogDir: logDir,
+		Reveal: func(path string) error {
+			opened = path
+			return nil
+		},
+	})
+	if status, _ := postJSON(t, server.URL+"/api/open-logs", nil); status != http.StatusForbidden {
+		t.Fatalf("缺少设置请求头，收到 %d", status)
+	}
+	status, result := postJSON(t, server.URL+"/api/open-logs", nil, "X-Jinggou-Settings", "1")
+	if status != http.StatusOK || result["path"] != logDir || opened != logDir {
+		t.Fatalf("打开日志目录结果不符合预期：%d %v opened=%q", status, result, opened)
+	}
+}
+
 func getJSON(t *testing.T, url string, headers ...string) (int, map[string]any) {
 	t.Helper()
 	request, err := http.NewRequest(http.MethodGet, url, nil)

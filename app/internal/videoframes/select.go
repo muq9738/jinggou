@@ -17,6 +17,10 @@ func (r Region) Valid() bool {
 // Motion is measured on a small luminance image. Sharpness is always measured
 // on the original luminance plane, so a downscaled preview cannot hide blur.
 func thumbnail(p []byte, w, h int) *image.Gray {
+	return thumbnailStrided(p, w, w, h)
+}
+
+func thumbnailStrided(p []byte, stride, w, h int) *image.Gray {
 	tw := min(256, w)
 	th := max(1, h*tw/w)
 	im := image.NewGray(image.Rect(0, 0, tw, th))
@@ -24,7 +28,7 @@ func thumbnail(p []byte, w, h int) *image.Gray {
 		for x := 0; x < tw; x++ {
 			sx, sy := x*w/tw, y*h/th
 			dx, dy := min(w-1, sx+w/tw/2), min(h-1, sy+h/th/2)
-			im.Pix[y*tw+x] = byte((int(p[sy*w+sx]) + int(p[sy*w+dx]) + int(p[dy*w+sx]) + int(p[dy*w+dx])) / 4)
+			im.Pix[y*tw+x] = byte((int(p[sy*stride+sx]) + int(p[sy*stride+dx]) + int(p[dy*stride+sx]) + int(p[dy*stride+dx])) / 4)
 		}
 	}
 	return im
@@ -135,37 +139,65 @@ func abs(i int) int {
 
 var whole = Region{0, 0, 1, 1}
 
+var detailGrid = [][2]float64{
+	{.18, .22}, {.39, .22}, {.61, .22}, {.82, .22},
+	{.18, .50}, {.39, .50}, {.61, .50}, {.82, .50},
+	{.18, .78}, {.39, .78}, {.61, .78}, {.82, .78},
+}
+
 func detail(p []byte, w, h int, r Region) float64 {
 	var scores []float64
-	for _, point := range [][2]float64{{.28, .28}, {.72, .28}, {.5, .5}, {.28, .72}, {.72, .72}} {
+	rad := min(48, max(3, int(math.Min(r.W*float64(w), r.H*float64(h))*.08)))
+	step := 1
+	if rad >= 24 {
+		step = 2
+	}
+	for _, point := range detailGrid {
 		cx := int((r.X + r.W*point[0]) * float64(w))
 		cy := int((r.Y + r.H*point[1]) * float64(h))
-		rad := min(32, max(3, int(math.Min(r.W*float64(w), r.H*float64(h))*.12)))
-		var lap, grad float64
+		var lap, grad, sum, sum2 float64
 		var clipped, n int
-		for y := max(1, cy-rad); y < min(h-1, cy+rad); y++ {
-			for x := max(1, cx-rad); x < min(w-1, cx+rad); x++ {
+		for y := max(1, cy-rad); y < min(h-1, cy+rad); y += step {
+			for x := max(1, cx-rad); x < min(w-1, cx+rad); x += step {
 				i := y*w + x
 				c := int(p[i])
-				dx := int(p[i+1]) - c
-				dy := int(p[i+w]) - c
-				l := dx + dy + int(p[i-1]) + int(p[i-w]) - 2*c
+				dx := int(p[i+1]) - int(p[i-1])
+				dy := int(p[i+w]) - int(p[i-w])
+				l := int(p[i+1]) + int(p[i-1]) + int(p[i+w]) + int(p[i-w]) - 4*c
 				lap += float64(l * l)
-				grad += float64(dx*dx + dy*dy)
+				grad += float64(dx*dx+dy*dy) * 0.25
+				sum += float64(c)
+				sum2 += float64(c * c)
 				if c >= 249 || c <= 5 {
 					clipped++
 				}
 				n++
 			}
 		}
-		if n > 0 {
-			scores = append(scores, lap/(grad+float64(n)*12)*(1-float64(clipped)/float64(n)))
+		if n == 0 {
+			continue
 		}
+		fn := float64(n)
+		variance := sum2/fn - (sum/fn)*(sum/fn)
+		// Reject nearly uniform patches (clear sky, smooth painted wall) where high-ISO noise dominates.
+		if variance < 16 {
+			continue
+		}
+		meanGrad := grad / fn
+		sharpness := math.Sqrt(meanGrad) * (lap / (grad + fn*8)) * (1 - float64(clipped)/fn)
+		scores = append(scores, sharpness)
 	}
 	if len(scores) == 0 {
 		return 0
 	}
-	return median(scores)
+	sort.Float64s(scores)
+	// Average the upper half of textured patches so building/roof detail dominates over flat background.
+	start := len(scores) / 2
+	var total float64
+	for _, v := range scores[start:] {
+		total += v
+	}
+	return total / float64(len(scores)-start)
 }
 
 type candidate struct {
@@ -175,11 +207,20 @@ type candidate struct {
 	View    *image.Gray
 	Tracked bool
 }
+
+const (
+	selectionWindowMS = 500
+	maxWindowShift    = .040 // ~96% minimum forward overlap per window for robust AT & MVS texture fusion
+	minViewMotion     = .012 // fraction of thumbnail width (reject hover near-duplicates without starving overlap)
+)
+
 type selector struct {
 	Region   Region
 	Tracking bool
 	Previous *image.Gray
+	PrevMS   int64
 	Window   []candidate
+	Tail     []candidate // trailing candidates of the preceding window, for an overlap check
 	Selected []candidate
 	Started  int64
 }
@@ -199,11 +240,26 @@ func (s *selector) add(p []byte, w, h int, c candidate) {
 		r = s.Region
 		c.Tracked = true
 	}
-	c.Score = detail(p, w, h, r)
+	score := detail(p, w, h, r)
+	// Penalize frames captured during rapid pans or jerks where motion blur and
+	// rolling-shutter skew degrade photogrammetry triangulation.
+	if s.Previous != nil {
+		if dt := float64(c.MS-s.PrevMS) / 1000; dt > 0 && dt < 0.25 {
+			_, stepDist, stepOK := motion(s.Previous, c.View, whole)
+			if stepOK {
+				vel := stepDist / dt
+				score /= 1 + 2.5*vel
+			} else {
+				score *= 0.25
+			}
+		}
+	}
+	c.Score = score
 	s.Previous = c.View
+	s.PrevMS = c.MS
 	if len(s.Window) > 0 {
 		_, distance, ok := motion(s.Window[0].View, c.View, whole)
-		if c.MS-s.Started >= 500 || !ok || distance > .027 {
+		if c.MS-s.Started >= selectionWindowMS || !ok || distance > maxWindowShift {
 			s.flush()
 		}
 	}
@@ -216,20 +272,56 @@ func (s *selector) flush() {
 	if len(s.Window) == 0 {
 		return
 	}
-	best := s.Window[0]
-	for _, v := range s.Window[1:] {
+	window := s.Window
+	s.Window = s.Window[:0]
+	winner := 0
+	for i, v := range window {
+		best := window[winner]
 		if v.Tracked == best.Tracked && v.Score > best.Score || v.Tracked && !best.Tracked {
-			best = v
+			winner = i
 		}
 	}
-	s.Window = s.Window[:0]
+	best := window[winner]
 	if n := len(s.Selected); n > 0 {
-		prev := &s.Selected[n-1]
+		prev := s.Selected[n-1]
 		_, d, ok := motion(prev.View, best.View, whole)
-		if ok && d < .008 {
+		if ok && d < minViewMotion {
+			s.Tail = append(s.Tail[:0], window...)
 			return
 		}
-		prev.View = nil
+		s.Selected[n-1].View = nil
+		if !ok && best.MS-prev.MS > selectionWindowMS {
+			if bridge, found := overlapFrame(prev, best, s.Tail, window[:winner]); found {
+				bridge.View = nil
+				s.Selected = append(s.Selected, bridge)
+			}
+		}
 	}
 	s.Selected = append(s.Selected, best)
+	s.Tail = append(s.Tail[:0], window[winner+1:]...)
+}
+
+// When the two sharpest views cannot be matched directly, retain at most one
+// intermediate that matches both. The middle half of the interval shortens
+// both steps, and the minimum displacement rejects near-duplicates.
+func overlapFrame(prev, next candidate, tail, head []candidate) (candidate, bool) {
+	margin := (next.MS - prev.MS) / 4
+	var best candidate
+	found := false
+	for _, group := range [][]candidate{tail, head} {
+		for _, v := range group {
+			if v.MS < prev.MS+margin || v.MS > next.MS-margin || next.Tracked && !v.Tracked || found && v.Score <= best.Score {
+				continue
+			}
+			_, left, ok := motion(prev.View, v.View, whole)
+			if !ok || left < minViewMotion {
+				continue
+			}
+			_, right, ok := motion(v.View, next.View, whole)
+			if ok && right >= minViewMotion {
+				best, found = v, true
+			}
+		}
+	}
+	return best, found
 }
