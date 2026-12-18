@@ -60,8 +60,11 @@ See [`native/SPEC.md`](native/SPEC.md) and [`native/README.md`](native/README.md
 
 - [x] **v0.1**: Native C++17 OSGB → 3D Tiles 1.1 engine, GeoTIFF orthophoto, checkpoints, lightweight `--preview`, and verification oracle suite
 - [x] **v0.2**: Local Go/MyGo desktop workbench, HTTP(S) job queue, video frame extraction, and offline Cesium 1.136 / Three.js viewer (`app/`)
-- [ ] **v0.3**: Photo-to-3DGS / textured mesh reconstruction
-- [ ] **v0.4**: Native C++20 / Apple Metal 3D semantic decomposition & lossless glTF feature metadata
+- [ ] **v0.3**: Workstation desktop polish (tray residency, sleep inhibition, rotating logs) & drone intake pipeline (Mavic 4 Pro `djmd` telemetry, photo set triage & hovering-set rejection)
+- [ ] **v0.4**: Interactive 3D surface & ridge measurement tools inside the offline Cesium viewer
+- [ ] **v0.5**: Local photo-to-textured-mesh (3D Tiles) reconstruction pipeline (`COLMAP` / `OpenMVS` / `texrecon`) & modular in-app engine manager
+- [ ] **v0.6**: Local photo-to-3D Gaussian Splatting (`Brush` / CUDA `gsplat`) with separated Mesh & 3DGS workspaces
+- [ ] **v0.7**: Native C++20 / Apple Metal 3D semantic decomposition & lossless glTF feature metadata (`EXT_mesh_features` / `EXT_structural_metadata`)
 
 ## License
 

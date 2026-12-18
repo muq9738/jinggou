@@ -66,8 +66,11 @@ ctest --test-dir native/build --output-on-failure
 
 - [x] **v0.1**：C++17 原生 OSGB → 3D Tiles 1.1 引擎、GeoTIFF 正射底图、断点续转、轻量 `--preview` 与独立验证测试套
 - [x] **v0.2**：Go/MyGo 本地桌面工作台、HTTP(S) 并行队列、无人机视频抽帧超分与离线 Cesium 1.136 / Three.js 预览器（`app/`）
-- [ ] **v0.3**：照片 3DGS / 实景网格重建
-- [ ] **v0.4**：原生 C++20 / Apple Metal 3D 语义拆解与无损 glTF 要素元数据
+- [ ] **v0.3**：工作站级桌面打磨（托盘常驻、防休眠、轮转日志）与无人机素材前处理（Mavic 4 Pro `djmd` 遥测解析、照片集体检与悬停无基线拦截）
+- [ ] **v0.4**：离线 3D 预览器实景表面与屋脊量测工具
+- [ ] **v0.5**：本地照片 → 实景网格（Mesh 3D Tiles）重建管线（`COLMAP` / `OpenMVS` / `texrecon`）与内置模块化引擎管理
+- [ ] **v0.6**：本地照片 → 3D 高斯泼溅（`Brush` / CUDA `gsplat`）与实景网格 / 3DGS 双工作区对照
+- [ ] **v0.7**：原生 C++20 / Apple Metal 3D 语义拆解与无损 glTF 要素元数据（`EXT_mesh_features` / `EXT_structural_metadata`）
 
 ## 许可证
 
