@@ -1,0 +1,67 @@
+# JingGou (景构)
+
+**Local-first native C++17 3D photogrammetry engine: fidelity-first OSGB → 3D Tiles 1.1 conversion, GeoTIFF 1.1 orthophoto generation, and verifiable rendering contracts.**
+
+English · [简体中文](README.zh-CN.md)
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-27845f)](LICENSE)
+[![3D Tiles: 1.1](https://img.shields.io/badge/3D%20Tiles-1.1-3565d4)](native/SPEC.md)
+[![Version: v0.1.0](https://img.shields.io/badge/version-v0.1.0-0969da)](VERSION)
+
+## Why JingGou?
+
+Most oblique photogrammetry converters silently quantize coordinates, re-encode textures, or drop unreferenced geometry without telling you. **JingGou** starts from a strict engineering contract ([`native/SPEC.md`](native/SPEC.md)):
+
+- **Fidelity-first default path**: Preserves reachable `PagedLOD` hierarchies, vertex attributes, normals, UVs, triangle winding, and original JPEG/PNG texture bytes. Default compression uses lossless Meshopt (`EXT_meshopt_compression`) with double-precision (`Vec3d`) projection and local centering before writing glTF `FLOAT`.
+- **Explicit, isolated lossy options**: Draco quantization, KTX2 UASTC/ETC1S textures, far-field top-level LOD rebuilding (`--rebuild-top`), and lightweight streaming preview generation (`--preview`) are opt-in and tracked explicitly in `conversion-report.json`.
+- **Full-model GeoTIFF 1.1 orthophoto**: Generates north-up georeferenced GeoTIFF (`orthophoto.tif`, `.tfw`, `.prj`) with Deflate + Predictor 2 lossless compression and automatic BigTIFF support.
+- **Content-addressed checkpoints**: Supports cross-process pause/resume without rewriting completed tiles.
+- **Independent verification oracle**: Includes native C++ regression suites, independent WASM `MeshoptDecoder` triangle-winding equivalence checks, CGAL Hausdorff LOD error tooling, and fixed-camera Cesium residency benchmarks.
+
+## Quick Start
+
+### Dependencies (macOS)
+
+Requires a C++17 compiler, CMake, Ninja, OpenSceneGraph 3.6, `libtiff`, `libpng`, `libxml2`, `libexif`, and `sqlite3`. CMake automatically fetches pinned PROJ, Draco, and Basis Universal sources on configure.
+
+```bash
+brew install openscenegraph libtiff libpng libxml2 libexif sqlite ninja
+```
+
+### Build & Run Tests
+
+```bash
+cmake -S native -B native/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build native/build -j 4
+ctest --test-dir native/build --output-on-failure
+```
+
+### Convert OSGB to 3D Tiles 1.1
+
+```bash
+./native/build/osgb-tiles /path/to/osgb /path/to/output \
+  --threads 4 \
+  --geometry meshopt \
+  --texture-format original
+```
+
+If `metadata.xml` does not specify a spatial reference:
+
+```bash
+./native/build/osgb-tiles /path/to/root.osgb /path/to/output \
+  --srs 'EPSG:32651' \
+  --origin '224107.81419846753,3366639.462932359,-66.472'
+```
+
+See [`native/SPEC.md`](native/SPEC.md) and [`native/README.md`](native/README.md) for the full contract, options, and verification methodology.
+
+## Roadmap
+
+- [x] **v0.1**: Native C++17 OSGB → 3D Tiles 1.1 engine, GeoTIFF orthophoto, checkpoints, lightweight `--preview`, and verification oracle suite
+- [ ] **v0.2**: Local desktop workbench & offline Cesium / Three.js viewer
+- [ ] **v0.3**: Photo-to-3DGS / textured mesh reconstruction & video telemetry frame extraction
+- [ ] **v0.4**: Native C++20 / Apple Metal 3D semantic decomposition & lossless glTF feature metadata
+
+## License
+
+MIT License. See [LICENSE](LICENSE).

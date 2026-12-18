@@ -1,0 +1,13 @@
+/target/
+/vcpkg_installed/
+/.vscode/compile_commands.json
+/compile_commands.json
+/.cache/
+/build/
+/native/build/
+/.idea/
+.DS_Store
+/output/
+__pycache__/
+*.pyc
+/.agent/

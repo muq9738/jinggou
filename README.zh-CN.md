@@ -1,0 +1,73 @@
+# JingGou（景构）
+
+**本地优先的 C++17 原生实景三维引擎：保真 OSGB → 3D Tiles 1.1 转换、全域 GeoTIFF 1.1 正射底图，以及可独立验证的渲染与数据合同。**
+
+[English](README.md) · 简体中文
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-27845f)](LICENSE)
+[![3D Tiles: 1.1](https://img.shields.io/badge/3D%20Tiles-1.1-3565d4)](native/SPEC.md)
+[![Version: v0.1.0](https://img.shields.io/badge/version-v0.1.0-0969da)](VERSION)
+
+## 核心特性
+
+- **默认保真优先**（详见 [`native/SPEC.md`](native/SPEC.md)）：
+  - 完整还原 `PagedLOD` 与外部引用形成的可达层级，不丢弃最细层内容；
+  - 默认保留顶点、UV、法线、顶点色、三角形朝向与原始 JPEG/PNG 字节；
+  - SRS 投影与局部居中全程采用 `double`（`Vec3d`），最后再写入 glTF `FLOAT`；
+  - 默认采用无量化 Meshopt 压缩（`EXT_meshopt_compression`），发布前执行完整性校验。
+- **有损优化显式隔离**：
+  - Draco 量化、KTX2 UASTC/ETC1S 纹理、远景父层重建（`--rebuild-top`）与轻量流式预览（`--preview`）均为显式开关，转换报告如实记录参数与误差。
+- **全域 GeoTIFF 1.1 正射底图**：
+  - 自动输出北朝上带地理参考的 `orthophoto.tif` / `.tfw` / `.prj`，采用 Predictor 2 + Deflate 无损压缩，大图自动切换 BigTIFF。
+- **内容寻址检查点**：
+  - 支持跨进程暂停与续转，已完成的瓦片资产逐字节复用、不重复写入。
+- **独立验证闭环**：
+  - 内置原生 C++ 回归测试、基于独立 WASM `MeshoptDecoder` 的逐面朝向与渲染等价性测试、CGAL 双向 Hausdorff 误差工具，以及固定机位 Cesium 驻留性能基准脚本。
+
+## 快速开始
+
+### 依赖安装（macOS）
+
+需要 C++17 编译器、CMake、Ninja、OpenSceneGraph 3.6、`libtiff`、`libpng`、`libxml2`、`libexif` 与 `sqlite3`。CMake 配置时会自动拉取固定版本的 PROJ、Draco 与 Basis Universal。
+
+```bash
+brew install openscenegraph libtiff libpng libxml2 libexif sqlite ninja
+```
+
+### 编译与运行测试
+
+```bash
+cmake -S native -B native/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build native/build -j 4
+ctest --test-dir native/build --output-on-failure
+```
+
+### 命令行转换
+
+```bash
+./native/build/osgb-tiles /path/to/osgb /path/to/output \
+  --threads 4 \
+  --geometry meshopt \
+  --texture-format original
+```
+
+若 `metadata.xml` 未提供空间参考，可手动指定：
+
+```bash
+./native/build/osgb-tiles /path/to/root.osgb /path/to/output \
+  --srs 'EPSG:32651' \
+  --origin '224107.81419846753,3366639.462932359,-66.472'
+```
+
+更多行为合同、参数说明与验证结果见 [`native/SPEC.md`](native/SPEC.md) 与 [`native/README.md`](native/README.md)。
+
+## 迭代路线（Roadmap）
+
+- [x] **v0.1**：C++17 原生 OSGB → 3D Tiles 1.1 引擎、GeoTIFF 正射底图、断点续转、轻量 `--preview` 与独立验证测试套
+- [ ] **v0.2**：本地桌面工作台与离线 Cesium / Three.js 预览器
+- [ ] **v0.3**：照片 3DGS / 实景网格重建与无人机视频遥测抽帧
+- [ ] **v0.4**：原生 C++20 / Apple Metal 3D 语义拆解与无损 glTF 要素元数据
+
+## 许可证
+
+MIT License，详见 [LICENSE](LICENSE)。
