@@ -6,7 +6,8 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-27845f)](LICENSE)
 [![3D Tiles: 1.1](https://img.shields.io/badge/3D%20Tiles-1.1-3565d4)](native/SPEC.md)
-[![Version: v0.1.0](https://img.shields.io/badge/version-v0.1.0-0969da)](VERSION)
+[![Version: v0.2.0](https://img.shields.io/badge/version-v0.2.0-0969da)](VERSION)
+[![Cesium: 1.136](https://img.shields.io/badge/Cesium-1.136-6c5ce7)](app/web/vendor/cesium/SOURCE.json)
 
 ## 核心特性
 
@@ -64,8 +65,8 @@ ctest --test-dir native/build --output-on-failure
 ## 迭代路线（Roadmap）
 
 - [x] **v0.1**：C++17 原生 OSGB → 3D Tiles 1.1 引擎、GeoTIFF 正射底图、断点续转、轻量 `--preview` 与独立验证测试套
-- [ ] **v0.2**：本地桌面工作台与离线 Cesium / Three.js 预览器
-- [ ] **v0.3**：照片 3DGS / 实景网格重建与无人机视频遥测抽帧
+- [x] **v0.2**：Go/MyGo 本地桌面工作台、HTTP(S) 并行队列、无人机视频抽帧超分与离线 Cesium 1.136 / Three.js 预览器（`app/`）
+- [ ] **v0.3**：照片 3DGS / 实景网格重建
 - [ ] **v0.4**：原生 C++20 / Apple Metal 3D 语义拆解与无损 glTF 要素元数据
 
 ## 许可证

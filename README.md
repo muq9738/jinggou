@@ -6,7 +6,8 @@ English · [简体中文](README.zh-CN.md)
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-27845f)](LICENSE)
 [![3D Tiles: 1.1](https://img.shields.io/badge/3D%20Tiles-1.1-3565d4)](native/SPEC.md)
-[![Version: v0.1.0](https://img.shields.io/badge/version-v0.1.0-0969da)](VERSION)
+[![Version: v0.2.0](https://img.shields.io/badge/version-v0.2.0-0969da)](VERSION)
+[![Cesium: 1.136](https://img.shields.io/badge/Cesium-1.136-6c5ce7)](app/web/vendor/cesium/SOURCE.json)
 
 ## Why JingGou?
 
@@ -58,8 +59,8 @@ See [`native/SPEC.md`](native/SPEC.md) and [`native/README.md`](native/README.md
 ## Roadmap
 
 - [x] **v0.1**: Native C++17 OSGB → 3D Tiles 1.1 engine, GeoTIFF orthophoto, checkpoints, lightweight `--preview`, and verification oracle suite
-- [ ] **v0.2**: Local desktop workbench & offline Cesium / Three.js viewer
-- [ ] **v0.3**: Photo-to-3DGS / textured mesh reconstruction & video telemetry frame extraction
+- [x] **v0.2**: Local Go/MyGo desktop workbench, HTTP(S) job queue, video frame extraction, and offline Cesium 1.136 / Three.js viewer (`app/`)
+- [ ] **v0.3**: Photo-to-3DGS / textured mesh reconstruction
 - [ ] **v0.4**: Native C++20 / Apple Metal 3D semantic decomposition & lossless glTF feature metadata
 
 ## License

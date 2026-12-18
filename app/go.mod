@@ -1,0 +1,17 @@
+module github.com/muq9738/jinggou/app
+
+go 1.27.3
+
+require (
+	github.com/egoist/mygo v0.8.3
+	github.com/pbnjay/memory v0.0.0-20210728143218-7b4eea64cf58
+	golang.org/x/sys v0.48.0
+)
+
+require (
+	github.com/ebitengine/purego v0.11.1 // indirect
+	golang.org/x/net v0.59.0 // indirect
+	golang.org/x/text v0.43.0 // indirect
+)
+
+tool github.com/egoist/mygo/cmd/mygo

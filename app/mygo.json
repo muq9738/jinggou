@@ -1,0 +1,26 @@
+{
+  "name": "JingGou",
+  "slug": "jinggou",
+  "identifier": "io.github.muq9738.jinggou",
+  "version": "0.2.0",
+  "copyright": "© 2026 JingGou contributors",
+  "publisher": "JingGou",
+  "icon": "resources/icon.png",
+  "main": "./cmd/osgb-tiles-app",
+  "out": "dist",
+  "updates": {
+    "publicKey": "D+BBtWqYmZ5Bn6bhrcci0MuKCgHVmvjI5awZEvBUGEk=",
+    "github": "muq9738/jinggou"
+  },
+  "macos": {
+    "minimumSystemVersion": "13.0",
+    "signingIdentity": "-",
+    "infoPlist": {
+      "LSApplicationCategoryType": "public.app-category.graphics-design",
+      "CFBundleDevelopmentRegion": "zh-Hans",
+      "CFBundleLocalizations": [
+        "zh-Hans"
+      ]
+    }
+  }
+}
