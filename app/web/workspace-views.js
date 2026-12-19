@@ -79,3 +79,46 @@ export function jobKindLabel(job, tFn) {
     default: return label('kind.conversion', 'Conversion')
   }
 }
+
+// Compute the project grouping key from a job's explicit name or input path.
+// Video/file inputs group by parent directory basename; directories group by their own basename.
+export function projectKeyOfJob(job) {
+  const explicit = String(job?.spec?.name || '').trim()
+  if (explicit) return explicit
+  const raw = String(job?.spec?.input || '').trim().replace(/[\\/]+$/, '')
+  if (!raw) return 'ungrouped'
+  const parts = raw.split(/[\\/]+/).filter(Boolean)
+  if (!parts.length) return 'ungrouped'
+  const last = parts[parts.length - 1]
+  const isFile = /\.(mp4|mov|m4v|avi|mkv|osgb|obj|ply|zip|jpg|jpeg|png|tif|tiff)$/i.test(last)
+  if (isFile && parts.length > 1) return parts[parts.length - 2]
+  return last
+}
+
+// Group jobs into collapsible Project -> Runs buckets sorted by latest activity.
+export function groupJobsByProject(jobs, collapsedSet = new Set()) {
+  const groups = new Map()
+  for (const job of jobs || []) {
+    const key = projectKeyOfJob(job)
+    let bucket = groups.get(key)
+    if (!bucket) {
+      bucket = {
+        key,
+        jobs: [],
+        activeCount: 0,
+        latestTime: 0,
+        collapsed: collapsedSet instanceof Set ? collapsedSet.has(key) : false,
+      }
+      groups.set(key, bucket)
+    }
+    bucket.jobs.push(job)
+    if (['queued', 'running', 'pausing', 'paused'].includes(job?.state)) bucket.activeCount++
+    const ts = Date.parse(job?.updatedAt || job?.finishedAt || job?.startedAt || job?.createdAt || '') || 0
+    if (ts > bucket.latestTime) bucket.latestTime = ts
+  }
+  return Array.from(groups.values()).sort((a, b) => {
+    if (a.activeCount > 0 !== b.activeCount > 0) return b.activeCount - a.activeCount
+    if (b.latestTime !== a.latestTime) return b.latestTime - a.latestTime
+    return a.key.localeCompare(b.key)
+  })
+}

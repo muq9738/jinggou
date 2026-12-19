@@ -73,3 +73,21 @@ test('mesh and gaussian jobs are cleanly separated across views and labels', asy
   assert.equal(hasGaussianOnlyEngine(fullCfg), true);
   assert.deepEqual(gaussianOnlyEngines(fullCfg), ['cuda', 'brush']);
 });
+
+test('projectKeyOfJob and groupJobsByProject group and sort jobs cleanly', async () => {
+  const { projectKeyOfJob, groupJobsByProject } = await import('../web/workspace-views.js');
+  const j1 = { id: '1', spec: { input: '/data/site-a/photos' }, state: 'succeeded', updatedAt: '2026-12-19T01:00:00Z' };
+  const j2 = { id: '2', spec: { input: '/data/site-a/drone.mp4' }, state: 'running', updatedAt: '2026-12-19T02:00:00Z' };
+  const j3 = { id: '3', spec: { name: 'CustomSite', input: '/x/y' }, state: 'succeeded', updatedAt: '2026-12-19T03:00:00Z' };
+  assert.equal(projectKeyOfJob(j1), 'photos');
+  assert.equal(projectKeyOfJob(j2), 'site-a');
+  assert.equal(projectKeyOfJob(j3), 'CustomSite');
+
+  const collapsed = new Set(['CustomSite']);
+  const groups = groupJobsByProject([j1, j2, j3], collapsed);
+  assert.equal(groups.length, 3);
+  assert.equal(groups[0].key, 'site-a');
+  assert.equal(groups[0].activeCount, 1);
+  const custom = groups.find(g => g.key === 'CustomSite');
+  assert.equal(custom.collapsed, true);
+});

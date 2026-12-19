@@ -30,6 +30,7 @@ import {
   hasGaussianOnlyEngine,
   filterJobsForView,
   jobKindLabel,
+  groupJobsByProject,
 } from './workspace-views.js'
 
 const token = new URLSearchParams(location.search).get('token') || sessionStorage.getItem('token') || ''
@@ -572,6 +573,64 @@ function renderThreadItem(job) {
   return row
 }
 
+const SIDEBAR_COLLAPSED_KEY = 'jinggou.sidebar.collapsed'
+function loadCollapsedProjects() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SIDEBAR_COLLAPSED_KEY) || '[]')
+    return new Set(Array.isArray(raw) ? raw : [])
+  } catch { return new Set() }
+}
+function saveCollapsedProjects(set) {
+  try { localStorage.setItem(SIDEBAR_COLLAPSED_KEY, JSON.stringify([...set])) } catch {}
+}
+
+function renderProjectTree(container, jobs) {
+  const collapsed = loadCollapsedProjects()
+  const groups = groupJobsByProject(jobs, collapsed)
+  const nodes = groups.map(group => {
+    const wrap = document.createElement('div')
+    wrap.className = `project-group${group.collapsed ? ' is-collapsed' : ''}`
+    const head = document.createElement('button')
+    head.type = 'button'
+    head.className = 'project-group-head'
+    head.setAttribute('aria-expanded', String(!group.collapsed))
+    const chev = document.createElement('span')
+    chev.className = 'project-chev'
+    chev.textContent = group.collapsed ? '▸' : '▾'
+    const name = document.createElement('span')
+    name.className = 'project-group-name'
+    name.textContent = group.key === 'ungrouped' ? t('sidebar.ungrouped') : group.key
+    const meta = document.createElement('span')
+    meta.className = 'project-group-meta'
+    if (group.activeCount > 0) {
+      const pulse = document.createElement('span')
+      pulse.className = 'group-pulse'
+      meta.appendChild(pulse)
+    }
+    const cnt = document.createElement('span')
+    cnt.className = 'group-count'
+    cnt.textContent = String(group.jobs.length)
+    meta.appendChild(cnt)
+    head.append(chev, name, meta)
+
+    const body = document.createElement('div')
+    body.className = 'project-group-items'
+    body.hidden = group.collapsed
+    body.replaceChildren(...group.jobs.map(renderThreadItem))
+
+    head.addEventListener('click', () => {
+      const set = loadCollapsedProjects()
+      if (set.has(group.key)) set.delete(group.key)
+      else set.add(group.key)
+      saveCollapsedProjects(set)
+      renderSidebarThreads()
+    })
+    wrap.append(head, body)
+    return wrap
+  })
+  container.replaceChildren(...nodes)
+}
+
 function renderSidebarThreads() {
   const query = state.search.trim().toLowerCase()
   const filtered = filterByThreadChip(state.allJobs, state.threadFilter).filter(j => matchesSearch(j, query))
@@ -583,7 +642,7 @@ function renderSidebarThreads() {
   $('#threads-active-list').replaceChildren(...active.map(renderThreadItem))
 
   $('#threads-history-count').textContent = String(history.length)
-  $('#threads-history-list').replaceChildren(...history.map(renderThreadItem))
+  renderProjectTree($('#threads-history-list'), history)
   $('#threads-empty').hidden = history.length > 0 || active.length > 0
 
   const totalActive = state.allJobs.filter(isActiveJob).length
