@@ -277,6 +277,16 @@
     <span><kbd>H</kbd> <span data-i18n="viewer.hintReset">复位</span></span>
   </div>
 </main>
+<dialog id="sem-confirm-dialog" class="sem-confirm-dialog" aria-labelledby="sem-confirm-title">
+  <form method="dialog">
+    <h3 id="sem-confirm-title" data-i18n="confirm.resetSemanticTitle"></h3>
+    <p id="sem-confirm-desc"></p>
+    <div class="sem-confirm-actions">
+      <button value="cancel" class="sem-secondary-btn" data-i18n="fb.cancel"></button>
+      <button value="confirm" class="sem-danger-btn" id="sem-confirm-accept" data-i18n="confirm.resetSemanticAccept"></button>
+    </div>
+  </form>
+</dialog>
 <script src="/vendor/cesium/Cesium.js"></script>
 <script type="module" src="/viewer.js"></script>
 </body>

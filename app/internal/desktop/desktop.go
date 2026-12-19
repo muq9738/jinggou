@@ -6,6 +6,7 @@ package desktop
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -346,6 +347,22 @@ func RunWithPicker(ctx context.Context, options Options, picker *Picker) error {
 			winOpts.Vibrancy = mygo.VibrancyUnderWindow
 		}
 		window := mygo.NewWindow(winOpts)
+		window.OnFileDrop(func(e *mygo.FileDropEvent) {
+			if e == nil || len(e.Paths) == 0 || window.IsDestroyed() {
+				return
+			}
+			pg := window.Page()
+			if pg == nil {
+				return
+			}
+			raw, err := json.Marshal(e.Paths)
+			if err != nil {
+				return
+			}
+			if _, err := pg.Eval("window.__jgNativeFileDrop && window.__jgNativeFileDrop(" + string(raw) + ")"); err != nil {
+				log.Printf("native file drop eval failed: %v", err)
+			}
+		})
 		if !startHidden {
 			var showOnce sync.Once
 			reveal := func() {

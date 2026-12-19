@@ -159,6 +159,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/video/preview", s.handleVideoPreview)
 	mux.HandleFunc("POST /api/pick-directory", s.handlePickDirectory)
 	mux.HandleFunc("POST /api/pick-file", s.handlePickFile)
+	s.fsbrowseRoutes(mux)
 	for _, scope := range []string{"", jobs.Conversions, jobs.VideoFrames, jobs.PhotoParams, jobs.Gaussian} {
 		s.jobRoutes(mux, scope)
 	}

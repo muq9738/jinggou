@@ -1,6 +1,7 @@
 // 照片建模外部组件模块化管理：支持本机 Python 复用、便携下载、在线安装与免校验离线包导入。
 
 import { t, tBackend } from './i18n.js'
+import { openFileBrowser } from './file-browser.js'
 
 const headers = { 'X-Jinggou-Settings': '1' }
 
@@ -94,6 +95,35 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
     }
   }
 
+  function showConfirm(title, description, acceptText, cancelText) {
+    const dialog = $('#confirm-dialog')
+    if (!dialog || typeof dialog.showModal !== 'function') {
+      return Promise.resolve(false)
+    }
+    const titleEl = $('#confirm-title')
+    const descEl = $('#confirm-description')
+    const acceptBtn = $('#confirm-accept')
+    const cancelBtn = dialog.querySelector('button[value="cancel"]')
+    const prevAcceptClass = acceptBtn.className
+    const prevCancelText = cancelBtn?.textContent || ''
+    titleEl.textContent = title
+    descEl.textContent = description
+    acceptBtn.textContent = acceptText || t('confirm.yesAction')
+    acceptBtn.className = 'primary-cta'
+    if (cancelBtn) cancelBtn.textContent = cancelText || t('confirm.cancelAction')
+    return new Promise(resolve => {
+      dialog.returnValue = ''
+      const onClose = () => {
+        dialog.removeEventListener('close', onClose)
+        acceptBtn.className = prevAcceptClass
+        if (cancelBtn) cancelBtn.textContent = prevCancelText
+        resolve(dialog.returnValue === 'confirm')
+      }
+      dialog.addEventListener('close', onClose)
+      dialog.showModal()
+    })
+  }
+
   async function pickOrPromptFile(title, extensions, placeholder) {
     if (isDesktopPicker()) {
       const res = await api('/api/pick-file', {
@@ -102,8 +132,15 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
       })
       return (res.path || '').trim()
     }
-    const typed = window.prompt(`${title}\n${t('gr.promptPathSuffix')}`, placeholder || '')
-    return typed ? typed.trim() : ''
+    const startPath = placeholder && (placeholder.startsWith('/') || /^[A-Za-z]:\\/.test(placeholder)) ? placeholder : ''
+    const chosen = await openFileBrowser({
+      api,
+      mode: 'file',
+      title,
+      exts: extensions || [],
+      startPath,
+    })
+    return chosen ? chosen.trim() : ''
   }
 
   async function pickOrPromptDirectory(title, placeholder) {
@@ -114,8 +151,14 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
       })
       return (res.path || '').trim()
     }
-    const typed = window.prompt(`${title}\n${t('gr.promptDirSuffix')}`, placeholder || '')
-    return typed ? typed.trim() : ''
+    const startPath = placeholder && (placeholder.startsWith('/') || /^[A-Za-z]:\\/.test(placeholder)) ? placeholder : ''
+    const chosen = await openFileBrowser({
+      api,
+      mode: 'dir',
+      title,
+      startPath,
+    })
+    return chosen ? chosen.trim() : ''
   }
 
   function renderCompMeta(detailEl, comp, extraParts = [], pathLabelKey = 'gr.pathPrefix') {
@@ -509,7 +552,7 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
     try {
       const path = await pickOrPromptFile(t('gr.pick.pythonExe'), exeExts(), examplePath('python'))
       if (!path) return
-      const installDeps = window.confirm(t('gr.confirm.pythonDeps'))
+      const installDeps = await showConfirm(t('confirm.installDepsTitle'), t('gr.confirm.pythonDeps'), t('confirm.yesAction'), t('confirm.cancelAction'))
       await triggerInstall({ component: 'python', mode: 'use-existing', path, installDeps, pipIndexUrl: $('#gr-pip-mirror').value })
     } catch (error) { notify(error.message, true) }
   })
@@ -643,7 +686,7 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
       try {
         const path = await pickOrPromptFile(t('gr.pick.semPython'), exeExts(), examplePath('semPython'))
         if (!path) return
-        const installDeps = window.confirm(t('gr.confirm.semDeps'))
+        const installDeps = await showConfirm(t('confirm.installDepsTitle'), t('gr.confirm.semDeps'), t('confirm.yesAction'), t('confirm.cancelAction'))
         await triggerInstall({ component: 'semantic', mode: 'use-existing', path, installDeps, pipIndexUrl: $('#gr-pip-mirror').value })
       } catch (error) { notify(error.message, true) }
     })

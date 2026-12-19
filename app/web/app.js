@@ -16,6 +16,7 @@ import {
 } from './i18n.js'
 import { setupCertificateSettings } from './certificate-settings.js'
 import { enhanceSelects } from './controls.js'
+import { openFileBrowser, renderPreflightCard } from './file-browser.js'
 import { setupGaussianRuntime } from './gaussian-runtime.js'
 import { setupVideoImport } from './video-import.js'
 import {
@@ -1206,6 +1207,13 @@ function extractDroppedPath(dataTransfer) {
 
 function openDropPicker(droppedPath) {
   $('#drop-path-preview').textContent = droppedPath
+  const pfEl = $('#drop-preflight')
+  if (pfEl) {
+    pfEl.replaceChildren()
+    api('/api/inputs/preflight', { method: 'POST', body: JSON.stringify({ path: droppedPath }) })
+      .then(pf => renderPreflightCard(pfEl, pf, { withToken }))
+      .catch(() => { pfEl.replaceChildren() })
+  }
   const isMp4 = /\.mp4$/i.test(droppedPath)
   const items = isMp4
     ? [
@@ -1237,10 +1245,18 @@ window.addEventListener('drop', event => {
   dragDepth = 0
   dropOverlay.hidden = true
   const path = extractDroppedPath(event.dataTransfer)
-  if (path) openDropPicker(path)
+  if (path) {
+    openDropPicker(path)
+  } else if (event.dataTransfer?.files?.length) {
+    notify(t('drop.browserNoPath'))
+  }
 })
 
-// Directory picker buttons
+window.__jgNativeFileDrop = paths => {
+  if (Array.isArray(paths) && paths[0]) openDropPicker(String(paths[0]))
+}
+
+// Directory picker buttons (native OS picker when available, loopback file browser otherwise)
 for (const button of $$('.pick')) {
   button.addEventListener('click', async () => {
     const target = $(`#${button.dataset.target}`)
@@ -1248,9 +1264,15 @@ for (const button of $$('.pick')) {
     button.disabled = true
     button.textContent = '…'
     try {
-      const result = await api('/api/pick-directory', { method: 'POST', body: '{}' })
-      if (result.path) {
-        target.value = result.path
+      let chosen = ''
+      if (state.config?.pickerAvailable) {
+        const result = await api('/api/pick-directory', { method: 'POST', body: '{}' })
+        chosen = result.path || ''
+      } else {
+        chosen = await openFileBrowser({ api, mode: 'dir', startPath: target?.value?.trim() || '' })
+      }
+      if (chosen) {
+        target.value = chosen
         target.dataset.touched = '1'
         target.dispatchEvent(new Event('change'))
       }
@@ -1911,8 +1933,9 @@ async function bootstrap() {
     if ($('#embedTextures')) $('#embedTextures').options[1].disabled = !sidecar.embedTextures
     $('#generatePreview').disabled = sidecar.available && !sidecar.preview
     if ($('#generatePreview').disabled) $('#generatePreview').checked = false
-    if (state.config.pickerAvailable) {
-      for (const button of $$('.pick')) button.hidden = false
+    for (const button of $$('.pick')) {
+      button.hidden = false
+      if (!state.config.pickerAvailable) button.textContent = t('fb.openBtn')
     }
   } catch (error) {
     notify(error.message, true)

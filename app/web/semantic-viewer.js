@@ -1058,7 +1058,18 @@ export async function installSemanticViewer({
   splitBtn.addEventListener('click', () => applyOverrideAction('split'));
   undoBtn.addEventListener('click', () => applyOverrideAction('undo'));
   resetBtn.addEventListener('click', () => {
-    if (window.confirm(t('sem.confirm.reset'))) {
+    const dlg = document.querySelector('#sem-confirm-dialog');
+    if (dlg && typeof dlg.showModal === 'function') {
+      const desc = dlg.querySelector('#sem-confirm-desc');
+      if (desc) desc.textContent = t('sem.confirm.reset');
+      dlg.returnValue = '';
+      const onClose = () => {
+        dlg.removeEventListener('close', onClose);
+        if (dlg.returnValue === 'confirm') applyOverrideAction('reset');
+      };
+      dlg.addEventListener('close', onClose);
+      dlg.showModal();
+    } else {
       applyOverrideAction('reset');
     }
   });

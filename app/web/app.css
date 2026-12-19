@@ -88,6 +88,183 @@ html, body {
 
 button, input, select, textarea { font-family: inherit; }
 
+/* ---------------- File Browser & Preflight Card (Phase 3.2) ---------------- */
+
+.file-browser-dialog {
+  width: min(760px, calc(100vw - 32px));
+  max-height: min(600px, calc(100vh - 48px));
+  padding: 0;
+  overflow: hidden;
+}
+
+.file-browser-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.fb-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.fb-up-btn {
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.fb-path-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-track);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.fb-body {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  min-height: 280px;
+  max-height: 360px;
+  overflow: hidden;
+}
+
+.fb-roots {
+  border-right: 1px solid var(--border-hairline);
+  background: var(--bg-panel);
+  padding: 10px 8px;
+  overflow-y: auto;
+}
+
+.fb-roots-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0 8px 6px;
+}
+
+.fb-roots-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fb-root-btn {
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fb-root-btn:hover { background: var(--bg-hover); color: var(--text); }
+
+.fb-list-wrap {
+  padding: 6px 8px;
+  overflow-y: auto;
+}
+
+.fb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.fb-entry {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fb-entry:hover { background: var(--bg-hover); }
+.fb-entry.is-selected { background: var(--bg-active); font-weight: 560; }
+.fb-entry.is-dir .fb-entry-icon { color: var(--status-run); }
+.fb-entry-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-entry-meta { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); }
+.fb-empty, .fb-error { padding: 24px 12px; text-align: center; font-size: 12.5px; color: var(--text-muted); }
+.fb-error { color: var(--status-err); }
+
+.fb-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fb-selected {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+}
+
+.fb-foot-actions { display: flex; gap: 8px; flex: 0 0 auto; }
+
+.preflight-slot { margin: 10px 0 6px; }
+.preflight-empty { margin: 0; font-size: 12px; color: var(--text-muted); line-height: 1.45; }
+.preflight-card { display: flex; flex-direction: column; gap: 8px; }
+.preflight-pills { display: flex; flex-wrap: wrap; gap: 5px; }
+.preflight-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 520;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-secondary);
+}
+.preflight-pill.ok { background: var(--status-ok-soft); border-color: color-mix(in srgb, var(--status-ok) 32%, transparent); color: var(--status-ok); }
+.preflight-pill.warn { background: var(--status-warn-soft); border-color: color-mix(in srgb, var(--status-warn) 32%, transparent); color: var(--status-warn); }
+.preflight-meta { font-size: 11px; }
+.preflight-thumbs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.preflight-thumbs img { width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 6px; border: 1px solid var(--border-hairline); background: var(--bg-track); }
+.preflight-video-thumb { width: 100%; max-height: 140px; object-fit: cover; border-radius: 7px; border: 1px solid var(--border-hairline); }
+.preflight-warnings { display: flex; flex-direction: column; gap: 4px; }
+.preflight-warn { margin: 0; font-size: 11.5px; color: var(--status-warn); }
+
+.gr-install-hint {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--code-bg);
+  border: 1px solid var(--border-hairline);
+  font-size: 11px;
+  user-select: all;
+}
+
 /* ---------------- Custom Form Controls (Phase 3.1) ---------------- */
 
 .jg-select {
