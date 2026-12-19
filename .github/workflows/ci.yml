@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  go-and-node:
+    name: Go & Node (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, ubuntu-24.04, windows-2022]
+    env:
+      GOTOOLCHAIN: auto
+      JINGGOU_NO_SYSTEM_TOOLS: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: app/go.mod
+          cache-dependency-path: app/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Go vet
+        working-directory: app
+        run: go vet ./...
+
+      - name: Go test
+        working-directory: app
+        run: go test -race=false ./...
+
+      - name: Node tests & i18n coverage
+        run: node --test app/web/semantic_logic_test.mjs app/tests/*.test.cjs app/tests/*.test.mjs
+
+      - name: Distribution unit tests
+        run: python app/tests/test_distribution.py
+
+  native-macos:
+    name: Native C++ (macOS arm64)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Homebrew dependencies
+        run: brew install open-scene-graph libexif libtiff libpng libxml2 sqlite cmake ninja
+
+      - name: Configure, build, and test native
+        run: |
+          cmake -S native -B native/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix)"
+          cmake --build native/build -j "$(sysctl -n hw.ncpu)"
+          ctest --test-dir native/build --output-on-failure
+
+  native-linux:
+    name: Native C++ (Ubuntu x64)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install apt dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ python3 patchelf sqlite3 \
+            libexif-dev libsqlite3-dev libopenscenegraph-dev libtiff-dev libpng-dev libxml2-dev
+
+      - name: Configure, build, and test native
+        run: |
+          cmake -S native -B native/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build native/build -j "$(nproc)"
+          ctest --test-dir native/build --output-on-failure
+
+  native-windows:
+    name: Native C++ (Windows x64 vcpkg)
+    runs-on: windows-2022
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache vcpkg installed tree
+        uses: actions/cache@v4
+        with:
+          path: app/sdk/installed
+          key: vcpkg-x64-windows-${{ hashFiles('app/sdk/vcpkg.json') }}
+
+      - name: Bootstrap vcpkg and install SDK
+        shell: pwsh
+        run: |
+          if (-not (Test-Path app/sdk/toolchain)) {
+            git clone https://github.com/microsoft/vcpkg app/sdk/toolchain
+            git -C app/sdk/toolchain checkout 84bab45d415d22042bd0b9081aea57f362da3f35
+            app/sdk/toolchain/bootstrap-vcpkg.bat -disableMetrics
+          }
+          app/sdk/toolchain/vcpkg.exe install --triplet x64-windows --x-manifest-root=app/sdk --x-install-root=app/sdk/installed
+
+      - name: Configure, build, and test native
+        shell: pwsh
+        run: |
+          cmake -S native -B native/build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_PREFIX_PATH="$PWD/app/sdk/installed/x64-windows" `
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/app/sdk/toolchain/scripts/buildsystems/vcpkg.cmake"
+          cmake --build native/build -j 4
+          ctest --test-dir native/build --output-on-failure

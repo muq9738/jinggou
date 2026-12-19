@@ -91,6 +91,13 @@ python3 app/scripts/build.py --finalize-package app/dist/darwin-arm64
 
 详细闭包、CRT、RPATH、许可和验证边界见[分发合同](docs/DISTRIBUTION.md)。Windows 的离线解析测试和 CI 配置不代表 Windows 已完成 native、全模型或桌面验收。
 
+## CI/CD 与自动发布
+
+仓库已配置 `.github/workflows/ci.yml`（推送/PR 到 `main` 时运行 macOS / Ubuntu / Windows Go 与 Node 测试、`i18n_coverage.test.mjs`、`test_distribution.py` 及原生 C++ 构建测试；Windows 原生构建使用 `vcpkg` 缓存，暂设 `continue-on-error: true`）与 `.github/workflows/release.yml`（推送 `v*` 标签时打包三端产物并发布 GitHub Release）。
+
+- 测试隔离：CI 默认设置 `JINGGOU_NO_SYSTEM_TOOLS=1` 以禁用系统 `PATH`/Homebrew 探测。
+- 更新签名：如需为 MyGo 自动更新器生成签名清单，请在仓库 Secrets 中配置 `MYGO_UPDATER_PRIVATE_KEY`。
+
 开发构建与分发资源目录不是两套算法。`native/build` 可单独用于原生回归；正式入口以 `build.py` 收集后的 native 为准。若重用 PROJ 源码缓存，可传 `--proj-source`；若只重新收集已构建产物，可传 `--stage-only --native-build <目录>`，之后仍会运行 Go 检查并打包。
 
 ## 真实一致性验证
