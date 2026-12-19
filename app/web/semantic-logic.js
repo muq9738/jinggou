@@ -1,19 +1,19 @@
 // Pure semantic visualization, filtering, hierarchy, and picking helpers (shared by Cesium, Three.js, and Node tests).
 
 export const SEMANTIC_CLASSES = [
-  { id: 0, key: 'unknown', name: '未知/遮挡', rgb: [45, 45, 50], hex: '#2d2d32', layer: 0, instanceCapable: false },
-  { id: 1, key: 'ground_terrain', name: '裸地/地形', rgb: [160, 140, 100], hex: '#a08c64', layer: 0, instanceCapable: false },
-  { id: 2, key: 'road_paved', name: '道路/硬化地面', rgb: [140, 145, 165], hex: '#8c91a5', layer: 0, instanceCapable: false },
-  { id: 3, key: 'courtyard_wall', name: '院落/围墙', rgb: [215, 185, 130], hex: '#d7b982', layer: 0, instanceCapable: true },
-  { id: 4, key: 'water', name: '水体', rgb: [55, 145, 225], hex: '#3791e1', layer: 0, instanceCapable: false },
-  { id: 5, key: 'building', name: '建筑物主体', rgb: [225, 100, 65], hex: '#e16441', layer: 1, instanceCapable: true },
-  { id: 6, key: 'roof', name: '屋顶', rgb: [250, 170, 20], hex: '#faaa14', layer: 1, instanceCapable: true },
-  { id: 7, key: 'solar_panel', name: '光伏板', rgb: [35, 90, 255], hex: '#235aff', layer: 1, instanceCapable: true },
-  { id: 8, key: 'tree_canopy', name: '树木/树冠', rgb: [35, 165, 65], hex: '#23a541', layer: 2, instanceCapable: true },
-  { id: 9, key: 'shrub_grass', name: '灌木/草地', rgb: [145, 220, 85], hex: '#91dc55', layer: 2, instanceCapable: false },
-  { id: 10, key: 'vehicle', name: '车辆', rgb: [245, 55, 195], hex: '#f537c3', layer: 0, instanceCapable: true },
-  { id: 11, key: 'person_movable', name: '人员/可移动', rgb: [250, 240, 50], hex: '#faf032', layer: 0, instanceCapable: true },
-  { id: 12, key: 'anomaly_low_support', name: '低支持度异常', rgb: [220, 40, 40], hex: '#dc2828', layer: 0, instanceCapable: false },
+  { id: 0, key: 'unknown', name: '未知/遮挡', rgb: [45, 45, 50], hex: '#2d2d32', layer: 0, instanceCapable: false }, // i18n-exempt
+  { id: 1, key: 'ground_terrain', name: '裸地/地形', rgb: [160, 140, 100], hex: '#a08c64', layer: 0, instanceCapable: false }, // i18n-exempt
+  { id: 2, key: 'road_paved', name: '道路/硬化地面', rgb: [140, 145, 165], hex: '#8c91a5', layer: 0, instanceCapable: false }, // i18n-exempt
+  { id: 3, key: 'courtyard_wall', name: '院落/围墙', rgb: [215, 185, 130], hex: '#d7b982', layer: 0, instanceCapable: true }, // i18n-exempt
+  { id: 4, key: 'water', name: '水体', rgb: [55, 145, 225], hex: '#3791e1', layer: 0, instanceCapable: false }, // i18n-exempt
+  { id: 5, key: 'building', name: '建筑物主体', rgb: [225, 100, 65], hex: '#e16441', layer: 1, instanceCapable: true }, // i18n-exempt
+  { id: 6, key: 'roof', name: '屋顶', rgb: [250, 170, 20], hex: '#faaa14', layer: 1, instanceCapable: true }, // i18n-exempt
+  { id: 7, key: 'solar_panel', name: '光伏板', rgb: [35, 90, 255], hex: '#235aff', layer: 1, instanceCapable: true }, // i18n-exempt
+  { id: 8, key: 'tree_canopy', name: '树木/树冠', rgb: [35, 165, 65], hex: '#23a541', layer: 2, instanceCapable: true }, // i18n-exempt
+  { id: 9, key: 'shrub_grass', name: '灌木/草地', rgb: [145, 220, 85], hex: '#91dc55', layer: 2, instanceCapable: false }, // i18n-exempt
+  { id: 10, key: 'vehicle', name: '车辆', rgb: [245, 55, 195], hex: '#f537c3', layer: 0, instanceCapable: true }, // i18n-exempt
+  { id: 11, key: 'person_movable', name: '人员/可移动', rgb: [250, 240, 50], hex: '#faf032', layer: 0, instanceCapable: true }, // i18n-exempt
+  { id: 12, key: 'anomaly_low_support', name: '低支持度异常', rgb: [220, 40, 40], hex: '#dc2828', layer: 0, instanceCapable: false }, // i18n-exempt
 ]
 
 const CLASS_MAP = new Map(SEMANTIC_CLASSES.map(c => [c.id, c]))
@@ -192,16 +192,16 @@ export function buildOverridePayload({
   const ids = [...new Set((selectedIds || []).map(Number).filter(id => Number.isFinite(id) && id > 0))]
   if (action === 'reclassify') {
     const cid = Number(targetClassId)
-    if (!CLASS_MAP.has(cid)) throw new Error('请选择有效目标类别')
-    if (ids.length === 0) throw new Error('请先选中至少一个实例')
+    if (!CLASS_MAP.has(cid)) throw Object.assign(new Error('Select a valid target class.'), { code: 'sem.err.badClass' })
+    if (ids.length === 0) throw Object.assign(new Error('Select at least one instance first.'), { code: 'sem.err.needInstance' })
     return { action: 'reclassify', instance_ids: ids, class_id: cid }
   }
   if (action === 'merge') {
-    if (ids.length < 2) throw new Error('合并操作至少需要选中 2 个实例')
+    if (ids.length < 2) throw Object.assign(new Error('Select at least 2 instances to merge.'), { code: 'sem.err.mergeMin' })
     return { action: 'merge', instance_ids: ids, target_instance_id: ids[0] }
   }
   if (action === 'split') {
-    if (ids.length !== 1) throw new Error('拆分操作每次仅支持选中 1 个实例')
+    if (ids.length !== 1) throw Object.assign(new Error('Select exactly 1 instance to split.'), { code: 'sem.err.splitOne' })
     const payload = {
       action: 'split',
       instance_id: ids[0],
@@ -215,19 +215,19 @@ export function buildOverridePayload({
     }
     if (payload.method === 'cut_line') {
       if (!Array.isArray(lineP0) || lineP0.length < 2 || !Array.isArray(lineP1) || lineP1.length < 2) {
-        throw new Error('两点划线切分需要在模型上选择起点和终点')
+        throw Object.assign(new Error('Pick start and end points on the model to split.'), { code: 'sem.err.cutPoints' })
       }
       const dx = Number(lineP1[0]) - Number(lineP0[0])
       const dy = Number(lineP1[1]) - Number(lineP0[1])
       if (!Number.isFinite(dx) || !Number.isFinite(dy) || dx * dx + dy * dy < 1e-6) {
-        throw new Error('切分线的起点与终点过于接近，请重新划线')
+        throw Object.assign(new Error('Cut line endpoints are too close; pick again.'), { code: 'sem.err.cutTooClose' })
       }
       payload.line_p0 = [Number(lineP0[0]), Number(lineP0[1]), Number(lineP0[2] || 0)]
       payload.line_p1 = [Number(lineP1[0]), Number(lineP1[1]), Number(lineP1[2] || 0)]
     }
     return payload
   }
-  throw new Error(`不支持的修订动作: ${action}`)
+  throw Object.assign(new Error(`Unsupported override action: ${action}`), { code: 'sem.err.badAction', args: { action } })
 }
 
 export function computeSceneSummary(manifest) {
@@ -350,10 +350,10 @@ export function buildAssetTree(manifest, { hiddenClassIds = [], query = '' } = {
   }
 
   const groupsMeta = [
-    { key: 'buildings', title: '建筑与屋顶光伏', classIds: [5, 6, 7] },
-    { key: 'courtyards', title: '院落与围墙', classIds: [3] },
-    { key: 'trees', title: '树木与冠层', classIds: [8] },
-    { key: 'movables', title: '车辆与可移动对象', classIds: [10, 11] },
+    { key: 'buildings', title: 'Buildings & Solar Roofs', titleKey: 'sem.group.buildings', classIds: [5, 6, 7] },
+    { key: 'courtyards', title: 'Courtyards & Walls', titleKey: 'sem.group.courtyards', classIds: [3] },
+    { key: 'trees', title: 'Trees & Canopy', titleKey: 'sem.group.trees', classIds: [8] },
+    { key: 'movables', title: 'Vehicles & Movables', titleKey: 'sem.group.movables', classIds: [10, 11] },
   ]
   const roots = idx.instances
     .filter(rec => rec.parent_instance_id == null || !idx.byId.has(Number(rec.parent_instance_id)))

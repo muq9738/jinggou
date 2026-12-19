@@ -71,11 +71,11 @@ export function filterJobsForView(jobs, view) {
 
 export function jobKindLabel(job, tFn) {
   const label = (key, fallback) => (typeof tFn === 'function' ? tFn(key) : fallback)
-  if (isSemanticJob(job)) return label('kind.semantic', '三维语义')
-  if (isGaussianQueueJob(job)) return isMeshJob(job) ? label('kind.mesh', '实景网格') : label('kind.gaussian', '高斯泼溅')
+  if (isSemanticJob(job)) return label('kind.semantic', '3D Semantic')
+  if (isGaussianQueueJob(job)) return isMeshJob(job) ? label('kind.mesh', 'Textured Mesh') : label('kind.gaussian', '3D Gaussian')
   switch (queueOfJob(job)) {
-    case 'video-frames': return label('kind.video', '视频抽帧')
-    case 'photo-params': return label('kind.photoParams', '图片补参')
-    default: return label('kind.conversion', '格式转换')
+    case 'video-frames': return label('kind.video', 'Video Frames')
+    case 'photo-params': return label('kind.photoParams', 'Photo Poses')
+    default: return label('kind.conversion', 'Conversion')
   }
 }

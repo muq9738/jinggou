@@ -119,7 +119,7 @@ test('workspace-views classifies semantic jobs without breaking mesh/gaussian se
   assert.equal(isSemanticJob(semJob), true)
   assert.equal(isMeshJob(semJob), false)
   assert.equal(isGaussianOnlyJob(semJob), false)
-  assert.equal(jobKindLabel(semJob), '三维语义')
+  assert.equal(jobKindLabel(semJob), '3D Semantic')
   assert.equal(jobMatchesView(semJob, 'tasks'), true)
   assert.equal(jobMatchesView(semJob, 'mesh'), true)
   assert.equal(jobMatchesView(meshJob, 'mesh'), true)

@@ -89,7 +89,7 @@ type meshVideoSource struct {
 func (r Runtime) reconstructMesh(ctx context.Context, spec jobs.Spec, sink jobs.Sink, work string, stage func(string)) error {
 	m := r.mesh
 	if m == nil {
-		return errors.New("实景网格（Mesh 3D Tiles）运行环境未就绪")
+		return codedErr("be.mesh.notReady", "实景网格（Mesh 3D Tiles）运行环境未就绪", nil, nil)
 	}
 	work, err := filepath.Abs(work)
 	if err != nil {
@@ -109,7 +109,7 @@ func (r Runtime) reconstructMesh(ctx context.Context, spec jobs.Spec, sink jobs.
 	isDirectVideo := videoframes.ValidInput(spec.Input)
 	if isDirectVideo {
 		if r.FFmpeg == "" {
-			return errors.New("MP4 视频直通建模缺少随包 FFmpeg")
+			return codedErr("be.ffmpeg.missingVideo", "MP4 视频直通建模缺少 FFmpeg（请安装 FFmpeg 或随包提供）", nil, nil)
 		}
 		framesDir := filepath.Join(work, "video-frames")
 		stage("extract")

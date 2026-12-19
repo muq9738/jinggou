@@ -184,3 +184,29 @@ func TestInspectCUDADarwinNotApplicable(t *testing.T) {
 		t.Fatalf("expected device=metal on darwin, got %q", st.Device)
 	}
 }
+
+func TestColmapHasCUDA(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell stub")
+	}
+	cases := []struct {
+		name string
+		out  string
+		want bool
+	}{
+		{"withoutGPU", "COLMAP 4.2.1 (without GPU support)\n--PatchMatchStereo.geom_consistency\n", false},
+		{"withoutCUDA", "COLMAP 4.0 (without CUDA)\n--PatchMatchStereo.geom_consistency\n", false},
+		{"withCUDA", "COLMAP 4.2.1 (with CUDA)\n--PatchMatchStereo.geom_consistency\n", true},
+	}
+	dir := t.TempDir()
+	for _, tc := range cases {
+		p := filepath.Join(dir, tc.name)
+		script := "#!/bin/sh\ncat <<'EOF'\n" + tc.out + "EOF\n"
+		if err := os.WriteFile(p, []byte(script), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if got := colmapHasCUDA(context.Background(), p); got != tc.want {
+			t.Errorf("%s: colmapHasCUDA = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

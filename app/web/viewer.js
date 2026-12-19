@@ -70,18 +70,18 @@ const tilesetURL = `${jobURL}/tiles/${lightweight ? 'preview/' : ''}tileset.json
 
 function formatCount(value) {
   const number = value || 0;
-  if (number >= 10000) return `${(number / 10000).toFixed(number >= 1000000 ? 0 : 1)} 万`;
+  if (number >= 10000) return t('viewer.count.tenThousand', { value: (number / 10000).toFixed(number >= 1000000 ? 0 : 1), raw: number.toLocaleString() });
   return new Intl.NumberFormat('zh-CN').format(number);
 }
 
 function setError(error) {
   failed = true;
   ready = false;
-  errorMessage = String(error?.message || error || '未知错误');
+  errorMessage = String(error?.message || error || t('viewer.err.unknown'));
   $('#loading').hidden = true;
   $('#error').hidden = false;
   $('#error-message').textContent = errorMessage;
-  $('#load-state').textContent = '加载失败';
+  $('#load-state').textContent = t('viewer.state.failed');
   $('#fit').disabled = true;
 }
 
@@ -121,7 +121,7 @@ async function toggleFullscreen() {
     if (document.fullscreenElement) await document.exitFullscreen();
     else await document.documentElement.requestFullscreen();
   } catch {
-    showNotice('当前窗口不支持全屏，可放大应用窗口查看');
+    showNotice(t('viewer.notice.noFullscreen'));
   }
 }
 
@@ -193,8 +193,8 @@ function updateStatistics() {
   $('#triangles').textContent = formatCount(count);
   if (!ready) {
     $('#loading-detail').textContent = pending + processing > 0
-      ? `正在加载瓦片 · 等待 ${pending} · 解码 ${processing}`
-      : '正在生成首帧';
+      ? t('viewer.progress.tiles', { pending, processing })
+      : t('viewer.progress.firstFrame');
     $('#loading-progress').style.width = `${Math.min(92, 18 + stats.numberOfTilesWithContentReady * 2)}%`;
   }
   if (!ready && visible && stats.selected > 0) {
@@ -211,9 +211,9 @@ function updateStatistics() {
     modelCamera?.refreshCenter();
   }
   if (tileset.tilesLoaded && visible && pending === 0 && processing === 0) {
-    $('#load-state').textContent = '已就绪';
+    $('#load-state').textContent = t('viewer.state.ready');
   } else {
-    $('#load-state').textContent = pending + processing > 0 ? `加载 ${pending + processing}` : '加载中';
+    $('#load-state').textContent = pending + processing > 0 ? t('viewer.state.loadingCount', { count: pending + processing }) : t('viewer.state.loading');
   }
   wakeGaussianRender();
 }
@@ -319,9 +319,9 @@ function bindModel(scene, visible) {
   $('#visual-layers').hidden = !gaussian || !layer;
   if (gaussian && layer) {
     $('#visual-layers').dataset.mode = layer.mode;
-    $('#layer-state').textContent = combined ? '含推测结构 · 仅供漫游' : '照片拟合层';
-    $('#layer-switch').textContent = combined ? '切回照片测量' : '显示推测结构';
-    $('#measure').title = combined ? '请切回照片拟合层后测量' : '仅对独立多视表面测量';
+    $('#layer-state').textContent = combined ? t('viewer.layer.combined') : t('viewer.layer.photoFit');
+    $('#layer-switch').textContent = combined ? t('viewer.layer.switchToPhoto') : t('viewer.layer.switchToCombined');
+    $('#measure').title = combined ? t('viewer.measure.disabledCombined') : t('viewer.measure.enabledHint');
   }
   const suppliedRootTransform = tileset.root?.transform;
   const metersEnabled = Boolean(suppliedRootTransform &&
@@ -350,8 +350,8 @@ function bindModel(scene, visible) {
   });
   tileset.initialTilesLoaded.addEventListener(() => modelCamera?.refreshCenter());
   tileset.tileFailed.addEventListener(error => gaussian
-    ? setError(error.message || '高斯瓦片加载失败')
-    : showNotice('部分瓦片暂时无法加载，已跳过；可缩放后重试'));
+    ? setError(error.message || t('viewer.err.gsLoad'))
+    : showNotice(t('viewer.notice.partialTiles')));
   tileset.loadProgress.addEventListener(updateStatistics);
 }
 
@@ -376,7 +376,7 @@ async function switchLayer(scene, visible) {
         !extras.mvsSurface || extras.mvsSurface.count !== tileset.asset.extras.mvsSurface?.count ||
         !C.Matrix4.equals(next.root.transform, tileset.root.transform)) {
       next.destroy();
-      throw new Error('图层坐标或测量表面不一致');
+      throw new Error(t('viewer.err.layerMismatch'));
     }
     ready = false;
     $('#loading').hidden = false;
@@ -392,13 +392,13 @@ async function switchLayer(scene, visible) {
   } catch (error) {
     if (!ready) return setError(error);
     button.disabled = false;
-    showNotice(error.message || '未能切换图层');
+    showNotice(error.message || t('viewer.err.layerSwitch'));
   }
 }
 
 async function start() {
   if (!jobId) {
-    setError('预览地址缺少任务 ID，请从转换任务列表打开。');
+    setError(t('viewer.err.missingJobId'));
     return;
   }
   loadJobName();

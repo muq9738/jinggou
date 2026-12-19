@@ -86,6 +86,8 @@ type ComponentStatus struct {
 	Source        string   `json:"source"` // env | settings | managed | bundled | system | workspace | none
 	EnvOverride   bool     `json:"envOverride,omitempty"`
 	Detail        string   `json:"detail,omitempty"`
+	DetailKey     string   `json:"detailKey,omitempty"`
+	DetailArgs    MsgArgs  `json:"detailArgs,omitempty"`
 	DownloadURL   string   `json:"downloadUrl,omitempty"`
 	InstallHint   string   `json:"installHint,omitempty"`
 	Capabilities  []string `json:"capabilities,omitempty"`
@@ -103,11 +105,15 @@ type InstallTaskStatus struct {
 	Mode            string   `json:"mode,omitempty"`
 	Stage           string   `json:"stage,omitempty"`
 	Message         string   `json:"message,omitempty"`
+	MessageKey      string   `json:"messageKey,omitempty"`
+	MessageArgs     MsgArgs  `json:"messageArgs,omitempty"`
 	DownloadedBytes int64    `json:"downloadedBytes,omitempty"`
 	TotalBytes      int64    `json:"totalBytes,omitempty"`
 	Percent         int      `json:"percent,omitempty"`
 	Done            bool     `json:"done,omitempty"`
 	Error           string   `json:"error,omitempty"`
+	ErrorKey        string   `json:"errorKey,omitempty"`
+	ErrorArgs       MsgArgs  `json:"errorArgs,omitempty"`
 	Logs            []string `json:"logs,omitempty"`
 }
 
@@ -120,6 +126,8 @@ type RuntimeStatus struct {
 	Available             bool              `json:"available"`
 	Engines               []string          `json:"engines"`
 	Error                 string            `json:"error,omitempty"`
+	ErrorKey              string            `json:"errorKey,omitempty"`
+	ErrorArgs             MsgArgs           `json:"errorArgs,omitempty"`
 	Settings              RuntimeSettings   `json:"settings"`
 	SystemPythons         []SystemPython    `json:"systemPythons"`
 	Python                ComponentStatus   `json:"python"`
@@ -133,8 +141,14 @@ type RuntimeStatus struct {
 	Semantic              ComponentStatus   `json:"semantic"`
 	FFmpeg                ComponentStatus   `json:"ffmpeg"`
 	MeshDetail            string            `json:"meshDetail,omitempty"`
+	MeshDetailKey         string            `json:"meshDetailKey,omitempty"`
+	MeshDetailArgs        MsgArgs           `json:"meshDetailArgs,omitempty"`
 	MVSDetail             string            `json:"mvsDetail,omitempty"`
+	MVSDetailKey          string            `json:"mvsDetailKey,omitempty"`
+	MVSDetailArgs         MsgArgs           `json:"mvsDetailArgs,omitempty"`
 	CUDADetail            string            `json:"cudaDetail,omitempty"`
+	CUDADetailKey         string            `json:"cudaDetailKey,omitempty"`
+	CUDADetailArgs        MsgArgs           `json:"cudaDetailArgs,omitempty"`
 	Task                  InstallTaskStatus `json:"task"`
 }
 
@@ -207,10 +221,10 @@ func (m *RuntimeManager) SaveSettings(cfg RuntimeSettings) (RuntimeStatus, error
 	cfg.normalize()
 	if cfg.RuntimeDir != "" {
 		if !filepath.IsAbs(cfg.RuntimeDir) {
-			return RuntimeStatus{}, errors.New("组件存放目录必须是绝对路径")
+			return RuntimeStatus{}, codedErr("be.settings.runtimeDirAbs", "组件存放目录必须是绝对路径", nil, nil)
 		}
 		if err := os.MkdirAll(cfg.RuntimeDir, 0700); err != nil {
-			return RuntimeStatus{}, fmt.Errorf("无法创建组件存放目录：%w", err)
+			return RuntimeStatus{}, codedErr("be.settings.runtimeDirCreate", "无法创建组件存放目录", nil, err)
 		}
 	}
 	prev, _ := LoadRuntimeSettings(m.dataDir)
@@ -287,8 +301,14 @@ func (m *RuntimeManager) Inspect(ctx context.Context) RuntimeStatus {
 		Semantic:              semanticStatus,
 		FFmpeg:                m.inspectFFmpeg(),
 		MeshDetail:            rt.MeshError(),
+		MeshDetailKey:         rt.meshErrorKey,
+		MeshDetailArgs:        rt.meshErrorArgs,
 		MVSDetail:             rt.OpenMVSError(),
+		MVSDetailKey:          rt.openMVSErrorKey,
+		MVSDetailArgs:         rt.openMVSErrorArgs,
 		CUDADetail:            rt.CUDAError(),
+		CUDADetailKey:         rt.cudaErrorKey,
+		CUDADetailArgs:        rt.cudaErrorArgs,
 		Task:                  m.snapshotTask(),
 	}
 	if status.Engines == nil {
@@ -296,6 +316,10 @@ func (m *RuntimeManager) Inspect(ctx context.Context) RuntimeStatus {
 	}
 	if rtErr != nil {
 		status.Error = rtErr.Error()
+		if key, args, ok := ExtractCodedError(rtErr); ok {
+			status.ErrorKey = key
+			status.ErrorArgs = cloneArgs(args)
+		}
 	}
 	return status
 }
@@ -308,7 +332,7 @@ func (m *RuntimeManager) inspectPython(ctx context.Context, cfg RuntimeSettings)
 	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
 		st.Path = ""
 		st.Source = "none"
-		st.Detail = "未安装：可直接用本机 Python 建环境，或自动下载便携 Python"
+		st.setDetail("be.python.missing", "未安装：可直接用本机 Python 建环境，或自动下载便携 Python", nil)
 		return st
 	}
 	check := "import sys, numpy, plyfile, pyproj, scipy.spatial, PIL.Image, pycolmap; " +
@@ -316,12 +340,12 @@ func (m *RuntimeManager) inspectPython(ctx context.Context, cfg RuntimeSettings)
 		"print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}')"
 	out, err := process.CommandContext(ctx, path, "-I", "-c", check).CombinedOutput()
 	if err != nil {
-		st.Detail = "Python 存在但缺少照片建模依赖（numpy/pycolmap/scipy 等），可一键补装"
+		st.setDetail("be.python.missingDeps", "Python 存在但缺少照片建模依赖（numpy/pycolmap/scipy 等），可一键补装", nil)
 		return st
 	}
 	ver := strings.TrimSpace(string(out))
 	st.Ready = true
-	st.Detail = "Python " + ver + "（基础依赖齐全）"
+	st.setDetail("be.python.ready", "Python {ver}（基础依赖齐全）", MsgArgs{"ver": ver})
 	return st
 }
 
@@ -334,19 +358,19 @@ func (m *RuntimeManager) inspectBrush(ctx context.Context, cfg RuntimeSettings) 
 		st.Path = ""
 		st.Source = "none"
 		st.InstallHint = hostpath.InstallHint("brush")
-		st.Detail = "未安装：可一键下载官方 Brush 0.3.0 或导入本地文件/压缩包"
+		st.setDetail("be.brush.missing", "未安装：可一键下载官方 Brush 0.3.0 或导入本地文件/压缩包", nil)
 		return st
 	}
 	help, err := process.CommandContext(ctx, path, "--help").Output()
 	if err != nil || !strings.Contains(string(help), "--growth-stop-iter") {
-		st.Detail = "文件存在但不支持 --growth-stop-iter，请更新为 Brush 0.3.0+"
+		st.setDetail("be.brush.outdated", "文件存在但不支持 --growth-stop-iter，请更新为 Brush 0.3.0+", nil)
 		return st
 	}
 	st.Ready = true
 	if strings.Contains(string(help), "--match-alpha-weight") {
-		st.Detail = "已就绪（支持多视深度初始化与兼容模式）"
+		st.setDetail("be.brush.readyFull", "已就绪（支持多视深度初始化与兼容模式）", nil)
 	} else {
-		st.Detail = "已就绪（支持兼容模式；多视深度需支持 --match-alpha-weight 的 0.3.0+）"
+		st.setDetail("be.brush.readyCompat", "已就绪（支持兼容模式；多视深度需支持 --match-alpha-weight 的 0.3.0+）", nil)
 	}
 	return st
 }
@@ -360,45 +384,41 @@ func (m *RuntimeManager) inspectColmap(ctx context.Context, cfg RuntimeSettings)
 		st.Source = "none"
 		st.InstallHint = hostpath.InstallHint("colmap")
 		if runtime.GOOS == "windows" {
-			st.Detail = "可选（NVIDIA 显卡推荐）：可一键下载 COLMAP 4.2.1 CUDA 或导入本地压缩包"
+			st.setDetail("be.colmap.missingWin", "可选（NVIDIA 显卡推荐）：可一键下载 COLMAP 4.2.1 CUDA 或导入本地压缩包", nil)
 		} else if st.DownloadURL != "" {
-			st.Detail = "未安装：可一键下载 COLMAP 4.2.1 或通过系统包管理器安装（" + st.InstallHint + "）"
+			st.setDetail("be.colmap.missingDownload", "未安装：可一键下载 COLMAP 4.2.1 或通过系统包管理器安装（{hint}）", MsgArgs{"hint": st.InstallHint})
 		} else if st.InstallHint != "" {
-			st.Detail = "未安装：可通过系统包管理器安装（" + st.InstallHint + "）或在设置中指定路径"
+			st.setDetail("be.colmap.missingHint", "未安装：可通过系统包管理器安装（{hint}）或在设置中指定路径", MsgArgs{"hint": st.InstallHint})
 		} else {
-			st.Detail = "可选：可在高级设置中指定外部 MVS / OpenMVS 目录"
+			st.setDetail("be.colmap.missingOptional", "可选：可在高级设置中指定外部 MVS / OpenMVS 目录", nil)
 		}
 		return st
 	}
 	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
-		st.Detail = "指定路径不存在：" + path
+		st.setDetail("be.common.pathMissing", "指定路径不存在：{path}", MsgArgs{"path": path})
 		return st
 	}
 	if colmapHasCUDA(ctx, path) {
 		st.Ready = true
 		st.Capabilities = []string{"sfm", "cuda-patchmatch"}
-		st.Detail = "已就绪（支持 CUDA PatchMatch，零 AGPL）"
+		st.setDetail("be.colmap.readyCuda", "已就绪（支持 CUDA PatchMatch，零 AGPL）", nil)
 		return st
 	}
 	st.Capabilities = []string{"sfm"}
-	st.Detail = "已找到 COLMAP（无 CUDA）：可用于稀疏空三 SfM / OpenMVS；CUDA 稠密深度需 NVIDIA 显卡"
+	st.setDetail("be.colmap.noCuda", "已找到 COLMAP（无 CUDA）：可用于稀疏空三 SfM / OpenMVS；CUDA 稠密深度需 NVIDIA 显卡", nil)
 	return st
 }
 
 func (m *RuntimeManager) inspectCUDA(ctx context.Context, _ RuntimeSettings, pyStatus, colmapStatus ComponentStatus) ComponentStatus {
 	if !pyStatus.Ready || pyStatus.Path == "" {
 		if runtime.GOOS == "darwin" {
-			return ComponentStatus{
-				Source:        "none",
-				NotApplicable: true,
-				Device:        "metal",
-				Detail:        "macOS 无 CUDA：3DGS 训练使用 Brush（wgpu/Metal），gsplat CUDA 不适用",
-			}
+			st := ComponentStatus{Source: "none", NotApplicable: true, Device: "metal"}
+			st.setDetail("be.cuda.darwinNA", "macOS 无 CUDA：3DGS 训练使用 Brush（wgpu/Metal），gsplat CUDA 不适用", nil)
+			return st
 		}
-		return ComponentStatus{
-			Source: "none",
-			Detail: "需先配置第①步 Python 基础环境（再安装 PyTorch 与 gsplat）",
-		}
+		st := ComponentStatus{Source: "none"}
+		st.setDetail("be.cuda.needPython", "需先配置第①步 Python 基础环境（再安装 PyTorch 与 gsplat）", nil)
+		return st
 	}
 	st := ComponentStatus{
 		Path:        pyStatus.Path,
@@ -436,7 +456,7 @@ except Exception:
 print(json.dumps(info, ensure_ascii=False))`
 	out, err := process.CommandContext(ctx, pyStatus.Path, "-I", "-c", probe).Output()
 	if err != nil {
-		st.Detail = "检测 PyTorch / gsplat 环境失败，请检查 Python 运行库"
+		st.setDetail("be.cuda.probeFailed", "检测 PyTorch / gsplat 环境失败，请检查 Python 运行库", nil)
 		return st
 	}
 	var parsed struct {
@@ -450,7 +470,7 @@ print(json.dumps(info, ensure_ascii=False))`
 		PycolmapFusion bool   `json:"pycolmapFusion"`
 	}
 	if err := json.Unmarshal(out, &parsed); err != nil {
-		st.Detail = "解析 PyTorch / gsplat 检测输出失败"
+		st.setDetail("be.cuda.parseFailed", "解析 PyTorch / gsplat 检测输出失败", nil)
 		return st
 	}
 	switch {
@@ -462,25 +482,25 @@ print(json.dumps(info, ensure_ascii=False))`
 		st.Device = "mps"
 	}
 	if parsed.HIP != "" && !parsed.CudaAvail {
-		st.Detail = fmt.Sprintf("检测到 ROCm（HIP %s）；gsplat 暂未提供 ROCm 构建，请改用 Brush 引擎", parsed.HIP)
+		st.setDetail("be.cuda.rocm", "检测到 ROCm（HIP {hip}）；gsplat 暂未提供 ROCm 构建，请改用 Brush 引擎", MsgArgs{"hip": parsed.HIP})
 		return st
 	}
 	if parsed.Torch == "" {
 		if runtime.GOOS == "darwin" {
 			st.NotApplicable = true
 			st.Device = "metal"
-			st.Detail = "macOS 无 CUDA：3DGS 训练使用 Brush（wgpu/Metal），gsplat CUDA 不适用"
+			st.setDetail("be.cuda.darwinNA", "macOS 无 CUDA：3DGS 训练使用 Brush（wgpu/Metal），gsplat CUDA 不适用", nil)
 			return st
 		}
-		st.Detail = "未安装 PyTorch：需安装带 CUDA 的 torch 与 gsplat，方可启用 CUDA 几何监督训练"
+		st.setDetail("be.cuda.noTorch", "未安装 PyTorch：需安装带 CUDA 的 torch 与 gsplat，方可启用 CUDA 几何监督训练", nil)
 		return st
 	}
 	if parsed.Gsplat == "" {
-		st.Detail = fmt.Sprintf("已安装 PyTorch %s，缺少 gsplat 扩展", parsed.Torch)
+		st.setDetail("be.cuda.noGsplat", "已安装 PyTorch {torch}，缺少 gsplat 扩展", MsgArgs{"torch": parsed.Torch})
 		return st
 	}
 	if !parsed.PycolmapFusion {
-		st.Detail = fmt.Sprintf("已安装 PyTorch %s / gsplat %s，但当前 pycolmap 不支持立体融合（需 >=4.2）", parsed.Torch, parsed.Gsplat)
+		st.setDetail("be.cuda.noFusion", "已安装 PyTorch {torch} / gsplat {gsplat}，但当前 pycolmap 不支持立体融合（需 >=4.2）", MsgArgs{"torch": parsed.Torch, "gsplat": parsed.Gsplat})
 		return st
 	}
 	if !parsed.CudaAvail {
@@ -489,10 +509,10 @@ print(json.dumps(info, ensure_ascii=False))`
 			if st.Device == "" {
 				st.Device = "metal"
 			}
-			st.Detail = "macOS 无 CUDA：3DGS 训练使用 Brush（wgpu/Metal），gsplat CUDA 不适用"
+			st.setDetail("be.cuda.darwinNA", "macOS 无 CUDA：3DGS 训练使用 Brush（wgpu/Metal），gsplat CUDA 不适用", nil)
 			return st
 		}
-		st.Detail = fmt.Sprintf("已安装 PyTorch %s / gsplat %s，但当前未检测到可用 CUDA GPU", parsed.Torch, parsed.Gsplat)
+		st.setDetail("be.cuda.noGpu", "已安装 PyTorch {torch} / gsplat {gsplat}，但当前未检测到可用 CUDA GPU", MsgArgs{"torch": parsed.Torch, "gsplat": parsed.Gsplat})
 		return st
 	}
 	st.Ready = true
@@ -500,11 +520,11 @@ print(json.dumps(info, ensure_ascii=False))`
 	if parsed.GPU != "" {
 		parts = append(parts, parsed.GPU)
 	}
-	suffix := "CUDA 几何监督训练已就绪"
-	if !colmapStatus.Ready {
-		suffix = "已就绪；需同时配置第③步 COLMAP CUDA 才可启用 CUDA 引擎"
+	if colmapStatus.Ready {
+		st.setDetail("be.cuda.ready", "{info}（CUDA 几何监督训练已就绪）", MsgArgs{"info": strings.Join(parts, " · ")})
+	} else {
+		st.setDetail("be.cuda.readyNeedColmap", "{info}（已就绪；需同时配置第③步 COLMAP CUDA 才可启用 CUDA 引擎）", MsgArgs{"info": strings.Join(parts, " · ")})
 	}
-	st.Detail = strings.Join(parts, " · ") + "（" + suffix + "）"
 	return st
 }
 
@@ -516,15 +536,15 @@ func (m *RuntimeManager) inspectOpenMVS(cfg RuntimeSettings) ComponentStatus {
 	if dir == "" {
 		st.Source = "none"
 		st.InstallHint = hostpath.InstallHint("openmvs")
-		st.Detail = "未安装：一键按需下载外置 OpenMVS v2.4.0（AGPL-3.0 独立子进程隔离）或导入离线包"
+		st.setDetail("be.openmvs.missing", "未安装：一键按需下载外置 OpenMVS v2.4.0（AGPL-3.0 独立子进程隔离）或导入离线包", nil)
 		return st
 	}
 	if ok, reason := hasOpenMVSMeshBinaries(dir); !ok {
-		st.Detail = reason
+		st.setDetail("be.openmvs.incomplete", "{reason}", MsgArgs{"reason": reason})
 		return st
 	}
 	st.Ready = true
-	st.Detail = "已就绪（支持 GPU/CPU 稠密点云与三维图割构网）"
+	st.setDetail("be.openmvs.ready", "已就绪（支持 GPU/CPU 稠密点云与三维图割构网）", nil)
 	return st
 }
 
@@ -536,15 +556,15 @@ func (m *RuntimeManager) inspectTexrecon(cfg RuntimeSettings) ComponentStatus {
 	if path == "" {
 		st.Source = "none"
 		st.InstallHint = hostpath.InstallHint("texrecon")
-		st.Detail = "未安装（可选 · BSD-3）：缺失时自动回退至 OpenMVS TextureMesh；也可编译或导入 texrecon 工具包"
+		st.setDetail("be.texrecon.missing", "未安装（可选 · BSD-3）：缺失时自动回退至 OpenMVS TextureMesh；也可编译或导入 texrecon 工具包", nil)
 		return st
 	}
 	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
-		st.Detail = "指定路径不存在：" + path
+		st.setDetail("be.common.pathMissing", "指定路径不存在：{path}", MsgArgs{"path": path})
 		return st
 	}
 	st.Ready = true
-	st.Detail = "已就绪（BSD-3 · GMI 梯度优先多图集原片贴图）"
+	st.setDetail("be.texrecon.ready", "已就绪（BSD-3 · GMI 梯度优先多图集原片贴图）", nil)
 	return st
 }
 
@@ -567,9 +587,10 @@ func (m *RuntimeManager) inspectFFmpeg() ComponentStatus {
 	if ffPath == "" {
 		st.Source = "none"
 		st.InstallHint = hostpath.InstallHint("ffmpeg")
-		st.Detail = "未安装：视频抽帧与 MP4 直通建模需要 FFmpeg"
 		if st.InstallHint != "" {
-			st.Detail += "（" + st.InstallHint + "）"
+			st.setDetail("be.ffmpeg.missingHint", "未安装：视频抽帧与 MP4 直通建模需要 FFmpeg（{hint}）", MsgArgs{"hint": st.InstallHint})
+		} else {
+			st.setDetail("be.ffmpeg.missing", "未安装：视频抽帧与 MP4 直通建模需要 FFmpeg", nil)
 		}
 		return st
 	}
@@ -577,14 +598,14 @@ func (m *RuntimeManager) inspectFFmpeg() ComponentStatus {
 		if st.Source == "" {
 			st.Source = "none"
 		}
-		st.Detail = "指定路径不存在：" + ffPath
+		st.setDetail("be.common.pathMissing", "指定路径不存在：{path}", MsgArgs{"path": ffPath})
 		return st
 	}
 	if st.Source == "" {
 		st.Source = "system"
 	}
 	st.Ready = true
-	st.Detail = "已就绪（视频智能抽帧与 MP4 直通建模）"
+	st.setDetail("be.ffmpeg.ready", "已就绪（视频智能抽帧与 MP4 直通建模）", nil)
 	return st
 }
 
@@ -594,7 +615,7 @@ func (m *RuntimeManager) inspectMeshPolish(cfg RuntimeSettings) ComponentStatus 
 	st := ComponentStatus{Path: path, EnvOverride: env != ""}
 	if path == "" {
 		st.Source = "none"
-		st.Detail = "未找到双边法向墙面平直滤波工具（可选）"
+		st.setDetail("be.polish.missing", "未找到双边法向墙面平直滤波工具（可选）", nil)
 		return st
 	}
 	effDir := EffectiveRuntimeDir(m.dataDir, cfg)
@@ -607,7 +628,7 @@ func (m *RuntimeManager) inspectMeshPolish(cfg RuntimeSettings) ComponentStatus 
 		st.Source = "bundled"
 	}
 	st.Ready = true
-	st.Detail = "已内置就绪（双边法向平直滤波）"
+	st.setDetail("be.polish.ready", "已内置就绪（双边法向平直滤波）", nil)
 	return st
 }
 
@@ -618,7 +639,7 @@ func (m *RuntimeManager) inspectOrbit(cfg RuntimeSettings) ComponentStatus {
 	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
 		st.Path = ""
 		st.Source = "none"
-		st.Detail = "未找到环绕可见性动态库（orbit_visibility）"
+		st.setDetail("be.orbit.missing", "未找到环绕可见性动态库（orbit_visibility）", nil)
 		return st
 	}
 	effDir := EffectiveRuntimeDir(m.dataDir, cfg)
@@ -634,7 +655,7 @@ func (m *RuntimeManager) inspectOrbit(cfg RuntimeSettings) ComponentStatus {
 		st.Source = "bundled"
 	}
 	st.Ready = true
-	st.Detail = "已内置就绪"
+	st.setDetail("be.orbit.ready", "已内置就绪", nil)
 	return st
 }
 
@@ -652,9 +673,20 @@ func (m *RuntimeManager) inspectSemantic(ctx context.Context, cfg RuntimeSetting
 		if path == "" {
 			path = rt.Python
 		}
-		st := ComponentStatus{Path: path, Source: "none", EnvOverride: env != "", ModelsDir: rt.ModelsDir, Detail: err.Error()}
+		st := ComponentStatus{Path: path, Source: "none", EnvOverride: env != "", ModelsDir: rt.ModelsDir}
 		if path != "" {
 			st.Source = "bundled"
+		}
+		msg := err.Error()
+		switch {
+		case strings.Contains(msg, "尚未导出静态 2D 模型"):
+			st.setDetail("be.semantic.nativeMissingModels", msg, nil)
+		case strings.Contains(msg, "未找到 semantic"):
+			st.setDetail("be.semantic.missingEngine", msg, nil)
+		case strings.Contains(msg, "未配置语义分割"):
+			st.setDetail("be.semantic.missingEnv", msg, nil)
+		default:
+			st.setDetail("be.semantic.detail", "{detail}", MsgArgs{"detail": msg})
 		}
 		return st
 	}
@@ -663,7 +695,7 @@ func (m *RuntimeManager) inspectSemantic(ctx context.Context, cfg RuntimeSetting
 		if strings.TrimSpace(os.Getenv("JINGGOU_SEMANTIC_BIN")) != "" || strings.TrimSpace(os.Getenv("UAV_SEMANTIC_BIN")) != "" {
 			src = "env"
 		}
-		return ComponentStatus{
+		st := ComponentStatus{
 			Ready:       true,
 			Path:        filepath.Clean(rt.NativeBin),
 			Source:      src,
@@ -672,15 +704,16 @@ func (m *RuntimeManager) inspectSemantic(ctx context.Context, cfg RuntimeSetting
 			Models:      rt.Models,
 			ModelsDir:   rt.ModelsDir,
 			ModelsReady: len(rt.Models) >= 2,
-			Detail:      rt.Detail,
 		}
+		st.setDetail("be.semantic.detail", "{detail}", MsgArgs{"detail": rt.Detail})
+		return st
 	}
 	path := rt.Python
 	source := componentSource(env, cfg.SemanticPython, managedSemanticPythonPathIn(EffectiveRuntimeDir(m.dataDir, cfg)), path)
 	if source == "bundled" && strings.Contains(filepath.ToSlash(path), ".agent/venv-semantic") {
 		source = "workspace"
 	}
-	return ComponentStatus{
+	st := ComponentStatus{
 		Ready:       true,
 		Path:        filepath.Clean(path),
 		Source:      source,
@@ -689,8 +722,9 @@ func (m *RuntimeManager) inspectSemantic(ctx context.Context, cfg RuntimeSetting
 		Models:      rt.Models,
 		ModelsDir:   rt.ModelsDir,
 		ModelsReady: len(rt.Models) >= 3,
-		Detail:      rt.Detail,
 	}
+	st.setDetail("be.semantic.detail", "{detail}", MsgArgs{"detail": rt.Detail})
+	return st
 }
 
 func componentSource(env, setting, managed, resolved string) string {
@@ -746,7 +780,7 @@ func uvDownloadURL() string {
 // StartInstall validates and starts a modular install/import job in the background.
 func (m *RuntimeManager) StartInstall(req InstallRequest) (InstallTaskStatus, error) {
 	if m.dataDir == "" {
-		return InstallTaskStatus{}, errors.New("未配置数据目录，无法安装外部组件")
+		return InstallTaskStatus{}, codedErr("be.install.noDataDir", "未配置数据目录，无法安装外部组件", nil, nil)
 	}
 	req.Component = strings.TrimSpace(req.Component)
 	req.Mode = strings.TrimSpace(req.Mode)
@@ -758,25 +792,26 @@ func (m *RuntimeManager) StartInstall(req InstallRequest) (InstallTaskStatus, er
 	switch req.Component {
 	case "python", "brush", "colmap", "openmvs", "texrecon", "cuda", "semantic", "bundle":
 	default:
-		return InstallTaskStatus{}, errors.New("不支持的组件类型：" + req.Component)
+		return InstallTaskStatus{}, codedErr("be.install.badComponent", "不支持的组件类型：{component}", MsgArgs{"component": req.Component}, nil)
 	}
 	if req.Mode == "" {
-		return InstallTaskStatus{}, errors.New("请指定安装或导入方式")
+		return InstallTaskStatus{}, codedErr("be.install.noMode", "请指定安装或导入方式", nil, nil)
 	}
 
 	m.mu.Lock()
 	if m.task.Active {
 		m.mu.Unlock()
-		return InstallTaskStatus{}, errors.New("已有组件正在安装，请等待完成或先取消")
+		return InstallTaskStatus{}, codedErr("be.install.busy", "已有组件正在安装，请等待完成或先取消", nil, nil)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancelFn = cancel
 	m.task = InstallTaskStatus{
-		Active:    true,
-		Component: req.Component,
-		Mode:      req.Mode,
-		Stage:     "starting",
-		Message:   "正在准备…",
+		Active:     true,
+		Component:  req.Component,
+		Mode:       req.Mode,
+		Stage:      "starting",
+		Message:    "正在准备…",
+		MessageKey: "be.task.starting",
 	}
 	snapshot := m.snapshotTaskLocked()
 	m.mu.Unlock()
@@ -799,16 +834,27 @@ func (m *RuntimeManager) runInstall(ctx context.Context, req InstallRequest) {
 			if errors.Is(err, context.Canceled) {
 				m.task.Stage = "canceled"
 				m.task.Error = "已取消安装"
+				m.task.ErrorKey = "be.task.canceled"
 				m.task.Message = "已取消"
+				m.task.MessageKey = "be.task.canceledShort"
 			} else {
 				m.task.Stage = "failed"
 				m.task.Error = err.Error()
+				if key, args, ok := ExtractCodedError(err); ok {
+					m.task.ErrorKey = key
+					m.task.ErrorArgs = cloneArgs(args)
+				} else {
+					m.task.ErrorKey = "be.task.failed"
+				}
 				m.task.Message = "安装失败"
+				m.task.MessageKey = "be.task.failed"
 			}
 		} else {
 			m.task.Stage = "done"
 			m.task.Percent = 100
 			m.task.Error = ""
+			m.task.ErrorKey = ""
+			m.task.ErrorArgs = nil
 		}
 		m.mu.Unlock()
 		if m.onReload != nil {
@@ -840,6 +886,8 @@ func (m *RuntimeManager) setStage(stage, msg string, percent int) {
 	m.mu.Lock()
 	m.task.Stage = stage
 	m.task.Message = msg
+	m.task.MessageKey = ""
+	m.task.MessageArgs = nil
 	if percent >= 0 {
 		m.task.Percent = percent
 	}
@@ -1088,9 +1136,9 @@ func (m *RuntimeManager) installBrush(ctx context.Context, req InstallRequest) e
 		if dlURL == "" {
 			hint := hostpath.InstallHint("brush")
 			if hint != "" {
-				return fmt.Errorf("当前平台暂不支持自动下载 Brush，请手动导入（参考 %s）", hint)
+				return codedErr("be.install.brushNoUrlHint", "当前平台暂不支持自动下载 Brush，请手动导入（参考 {hint}）", MsgArgs{"hint": hint}, nil)
 			}
-			return errors.New("当前平台暂不支持自动下载 Brush，请手动导入")
+			return codedErr("be.install.brushNoUrl", "当前平台暂不支持自动下载 Brush，请手动导入", nil, nil)
 		}
 		m.setStage("download", "正在下载 Brush 0.3.0…", 5)
 		tmpArchive := filepath.Join(runtimeRoot, "brush-download"+archiveExt(dlURL))
@@ -1184,9 +1232,9 @@ func (m *RuntimeManager) installColmap(ctx context.Context, req InstallRequest) 
 		if dlURL == "" {
 			hint := hostpath.InstallHint("colmap")
 			if hint != "" {
-				return fmt.Errorf("当前平台暂不支持自动下载 COLMAP，请运行 %s 或手动导入", hint)
+				return codedErr("be.install.colmapNoUrlHint", "当前平台暂不支持自动下载 COLMAP，请运行 {hint} 或手动导入", MsgArgs{"hint": hint}, nil)
 			}
-			return errors.New("当前平台暂不支持自动下载 COLMAP，请手动导入")
+			return codedErr("be.install.colmapNoUrl", "当前平台暂不支持自动下载 COLMAP，请手动导入", nil, nil)
 		}
 		m.setStage("download", "正在下载 COLMAP 4.2.1…", 5)
 		tmpArchive := filepath.Join(runtimeRoot, "colmap-download"+archiveExt(dlURL))
@@ -1289,9 +1337,9 @@ func (m *RuntimeManager) installOpenMVS(ctx context.Context, req InstallRequest)
 		if dlURL == "" {
 			hint := hostpath.InstallHint("openmvs")
 			if hint != "" {
-				return fmt.Errorf("当前平台暂不支持自动下载 OpenMVS，请手动导入或参考 %s", hint)
+				return codedErr("be.install.openmvsNoUrlHint", "当前平台暂不支持自动下载 OpenMVS，请手动导入或参考 {hint}", MsgArgs{"hint": hint}, nil)
 			}
-			return errors.New("当前平台暂不支持自动下载 OpenMVS，请手动导入压缩包或指定已有目录")
+			return codedErr("be.install.openmvsNoUrl", "当前平台暂不支持自动下载 OpenMVS，请手动导入压缩包或指定已有目录", nil, nil)
 		}
 		if runtime.GOOS == "windows" && strings.HasSuffix(strings.ToLower(dlURL), ".7z") && find7zExtractor() == "" {
 			m.appendLog("未检测到 7-Zip/tar 7z 解压工具，自动切换为官方 ZIP 安装包")
@@ -1473,7 +1521,7 @@ func (m *RuntimeManager) installTexrecon(ctx context.Context, req InstallRequest
 
 func (m *RuntimeManager) installCUDA(ctx context.Context, req InstallRequest) error {
 	if runtime.GOOS == "darwin" {
-		return errors.New("macOS 无 CUDA：请改用 Brush（wgpu/Metal）引擎进行 3DGS 训练")
+		return codedErr("be.install.cudaDarwin", "macOS 无 CUDA：请改用 Brush（wgpu/Metal）引擎进行 3DGS 训练", nil, nil)
 	}
 	cfg, _ := LoadRuntimeSettings(m.dataDir)
 	runtimeRoot := EffectiveRuntimeDir(m.dataDir, cfg)

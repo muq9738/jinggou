@@ -34,7 +34,7 @@ func (s *Server) gaussianRuntimeRoutes(mux *http.ServeMux) {
 		}
 		status, err := s.options.GaussianRuntime.SaveSettings(req)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			writeCodedError(w, http.StatusBadRequest, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, status)
@@ -53,10 +53,12 @@ func (s *Server) gaussianRuntimeRoutes(mux *http.ServeMux) {
 		task, err := s.options.GaussianRuntime.StartInstall(req)
 		if err != nil {
 			code := http.StatusBadRequest
-			if strings.Contains(err.Error(), "正在安装") {
+			if key, _, ok := gaussian.ExtractCodedError(err); ok && key == "be.install.busy" {
+				code = http.StatusConflict
+			} else if strings.Contains(err.Error(), "正在安装") {
 				code = http.StatusConflict
 			}
-			writeError(w, code, err.Error())
+			writeCodedError(w, code, err)
 			return
 		}
 		writeJSON(w, http.StatusAccepted, task)

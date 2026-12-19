@@ -125,11 +125,11 @@ func (s *Server) handleAppendSemantic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if origJob.State != jobs.StateSucceeded {
-		writeError(w, http.StatusConflict, "原任务尚未成功完成，不能追加语义分析")
+		writeKeyedError(w, http.StatusConflict, "be.semantic.parentNotDone", "原任务尚未成功完成，不能追加语义分析")
 		return
 	}
 	if origJob.Spec.Type != "" && origJob.Spec.Type != jobs.Gaussian {
-		writeError(w, http.StatusBadRequest, "仅支持对实景网格、高斯泼溅或格式转换任务追加三维语义分析")
+		writeKeyedError(w, http.StatusBadRequest, "be.semantic.unsupportedType", "仅支持对实景网格、高斯泼溅或格式转换任务追加三维语义分析")
 		return
 	}
 	var req appendSemanticRequest
@@ -192,12 +192,12 @@ func (s *Server) handleSemanticManifest(w http.ResponseWriter, r *http.Request) 
 	}
 	semDir, err := gaussian.ResolveJobSemanticDir(job)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "该任务尚未生成三维语义清单")
+		writeKeyedError(w, http.StatusNotFound, "be.semantic.noManifest", "该任务尚未生成三维语义清单")
 		return
 	}
 	data, err := os.ReadFile(filepath.Join(semDir, "semantic_manifest.json"))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "无法读取 semantic_manifest.json")
+		writeKeyedError(w, http.StatusNotFound, "be.semantic.readManifestFailed", "无法读取 semantic_manifest.json")
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -214,7 +214,7 @@ func (s *Server) handleSemanticPoints(w http.ResponseWriter, r *http.Request) {
 	}
 	semDir, err := gaussian.ResolveJobSemanticDir(job)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "该任务尚未生成三维语义资产")
+		writeKeyedError(w, http.StatusNotFound, "be.semantic.noAssets", "该任务尚未生成三维语义资产")
 		return
 	}
 	target := strings.TrimSpace(r.URL.Query().Get("target"))
@@ -222,7 +222,7 @@ func (s *Server) handleSemanticPoints(w http.ResponseWriter, r *http.Request) {
 		target = "auto"
 	}
 	if target != "auto" && target != "points" && target != "gaussian" {
-		writeError(w, http.StatusBadRequest, "target 必须为 auto、points 或 gaussian")
+		writeKeyedError(w, http.StatusBadRequest, "be.semantic.badTarget", "target 必须为 auto、points 或 gaussian")
 		return
 	}
 	format := strings.TrimSpace(r.URL.Query().Get("format"))
@@ -230,7 +230,7 @@ func (s *Server) handleSemanticPoints(w http.ResponseWriter, r *http.Request) {
 		format = "bin"
 	}
 	if format != "bin" && format != "json" {
-		writeError(w, http.StatusBadRequest, "format 必须为 bin 或 json")
+		writeKeyedError(w, http.StatusBadRequest, "be.semantic.badFormat", "format 必须为 bin 或 json")
 		return
 	}
 	maxPoints := parseInt(r.URL.Query().Get("maxPoints"), 400000)
@@ -267,7 +267,7 @@ func (s *Server) handleSemanticPoints(w http.ResponseWriter, r *http.Request) {
 	if format == "json" {
 		raw, err := os.ReadFile(meta.Path)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "无法读取语义点流缓存")
+			writeKeyedError(w, http.StatusInternalServerError, "be.semantic.readPointsFailed", "无法读取语义点流缓存")
 			return
 		}
 		count := len(raw) / 24
@@ -303,7 +303,7 @@ func (s *Server) handleSemanticPoints(w http.ResponseWriter, r *http.Request) {
 
 	f, err := os.Open(meta.Path)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "无法打开语义点流文件")
+		writeKeyedError(w, http.StatusInternalServerError, "be.semantic.openPointsFailed", "无法打开语义点流文件")
 		return
 	}
 	defer f.Close()
@@ -329,7 +329,7 @@ func (s *Server) handleSemanticOverrides(w http.ResponseWriter, r *http.Request)
 	}
 	semDir, err := gaussian.ResolveJobSemanticDir(job)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "该任务尚未生成三维语义资产")
+		writeKeyedError(w, http.StatusNotFound, "be.semantic.noAssets", "该任务尚未生成三维语义资产")
 		return
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2<<20))
@@ -346,7 +346,7 @@ func (s *Server) handleSemanticOverrides(w http.ResponseWriter, r *http.Request)
 	switch strings.ToLower(strings.TrimSpace(action)) {
 	case "reclassify", "merge", "split", "undo", "reset":
 	default:
-		writeError(w, http.StatusBadRequest, "action 必须为 reclassify、merge、split、undo 或 reset")
+		writeKeyedError(w, http.StatusBadRequest, "be.semantic.badAction", "action 必须为 reclassify、merge、split、undo 或 reset")
 		return
 	}
 	resultRaw, err := gaussian.ApplySemanticOverride(r.Context(), s.runnerBinDir(), s.options.DataDir, semDir, body)
@@ -356,7 +356,7 @@ func (s *Server) handleSemanticOverrides(w http.ResponseWriter, r *http.Request)
 	}
 	var payload map[string]any
 	if err := json.Unmarshal(resultRaw, &payload); err != nil {
-		writeError(w, http.StatusInternalServerError, "解析修订结果失败")
+		writeKeyedError(w, http.StatusInternalServerError, "be.semantic.parseOverrideFailed", "解析修订结果失败")
 		return
 	}
 	if manifestBytes, err := os.ReadFile(filepath.Join(semDir, "semantic_manifest.json")); err == nil {
@@ -376,7 +376,7 @@ func (s *Server) handleSemanticExport(w http.ResponseWriter, r *http.Request) {
 	}
 	semDir, err := gaussian.ResolveJobSemanticDir(job)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "该任务尚未生成三维语义资产")
+		writeKeyedError(w, http.StatusNotFound, "be.semantic.noAssets", "该任务尚未生成三维语义资产")
 		return
 	}
 	var req gaussian.ExportSemanticRequest
@@ -403,7 +403,7 @@ func (s *Server) handleSemanticExport(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := json.Unmarshal(resultRaw, &payload); err != nil {
-			writeError(w, http.StatusInternalServerError, "解析导出结果失败")
+			writeKeyedError(w, http.StatusInternalServerError, "be.semantic.parseExportFailed", "解析导出结果失败")
 			return
 		}
 	}
@@ -436,29 +436,29 @@ func (s *Server) handleSemanticFile(w http.ResponseWriter, r *http.Request) {
 	}
 	semDir, err := gaussian.ResolveJobSemanticDir(job)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "该任务尚未生成三维语义资产")
+		writeKeyedError(w, http.StatusNotFound, "be.semantic.noAssets", "该任务尚未生成三维语义资产")
 		return
 	}
 	name := r.PathValue("path")
 	if name == "" || !fs.ValidPath(name) || strings.Contains(name, `\`) {
-		writeError(w, http.StatusBadRequest, "语义文件路径无效")
+		writeKeyedError(w, http.StatusBadRequest, "be.semantic.badFilePath", "语义文件路径无效")
 		return
 	}
 	root, err := os.OpenRoot(semDir)
 	if err != nil {
-		writeError(w, http.StatusConflict, "语义输出目录不可读取")
+		writeKeyedError(w, http.StatusConflict, "be.semantic.dirUnreadable", "语义输出目录不可读取")
 		return
 	}
 	defer root.Close()
 	file, err := root.Open(name)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "语义文件不存在或不可读取")
+		writeKeyedError(w, http.StatusNotFound, "be.semantic.fileUnreadable", "语义文件不存在或不可读取")
 		return
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() {
-		writeError(w, http.StatusNotFound, "语义文件不存在")
+		writeKeyedError(w, http.StatusNotFound, "be.semantic.fileMissing", "语义文件不存在")
 		return
 	}
 	if ct := semanticFileContentTypes[strings.ToLower(path.Ext(name))]; ct != "" {

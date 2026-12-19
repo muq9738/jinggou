@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/muq9738/jinggou/app/internal/gaussian"
+	"github.com/muq9738/jinggou/app/internal/hostpath"
 	"github.com/muq9738/jinggou/app/internal/jobs"
 	"github.com/muq9738/jinggou/app/internal/process"
 	"github.com/muq9738/jinggou/app/internal/videoframes"
@@ -218,7 +219,11 @@ func (e *Exec) SupportsPauseResume() bool {
 
 func (e *Exec) extractVideo(ctx context.Context, spec jobs.Spec, control jobs.Control, sink jobs.Sink) (jobs.Result, error) {
 	if e.FFmpeg == "" {
-		return jobs.Result{ExitCode: 1}, errors.New("缺少随包 FFmpeg")
+		msg := "缺少随包 FFmpeg"
+		if hint := hostpath.InstallHint("ffmpeg"); hint != "" {
+			msg += "（可通过 " + hint + " 安装）"
+		}
+		return jobs.Result{ExitCode: 1}, errors.New(msg)
 	}
 	lastStage := ""
 	report, err := videoframes.ExtractControlled(ctx, e.FFmpeg, spec.Input, spec.Output, videoframes.Options{Region: spec.Region, SuperResolution: spec.SuperResolution, Fit4K: spec.Fit4K}, videoframes.Control(control), func(p videoframes.Progress) {

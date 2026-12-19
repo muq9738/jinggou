@@ -56,12 +56,12 @@ test('mesh and gaussian jobs are cleanly separated across views and labels', asy
   assert.deepEqual(filterJobsForView(all, 'video-frames').map(j => j.id), ['j7']);
   assert.deepEqual(filterJobsForView(all, 'photo-params').map(j => j.id), ['j8']);
 
-  assert.equal(jobKindLabel(meshBySpec), '实景网格');
-  assert.equal(jobKindLabel(cudaJob), '高斯泼溅');
-  assert.equal(jobKindLabel(semJob), '三维语义');
-  assert.equal(jobKindLabel(convJob), '格式转换');
-  assert.equal(jobKindLabel(videoJob), '视频抽帧');
-  assert.equal(jobKindLabel(photoJob), '图片补参');
+  assert.equal(jobKindLabel(meshBySpec), 'Textured Mesh');
+  assert.equal(jobKindLabel(cudaJob), '3D Gaussian');
+  assert.equal(jobKindLabel(semJob), '3D Semantic');
+  assert.equal(jobKindLabel(convJob), 'Conversion');
+  assert.equal(jobKindLabel(videoJob), 'Video Frames');
+  assert.equal(jobKindLabel(photoJob), 'Photo Poses');
 
   const meshOnlyCfg = { gaussianAvailable: true, gaussianEngines: ['mesh'] };
   assert.equal(hasMeshEngine(meshOnlyCfg), true);

@@ -12,6 +12,7 @@ import {
   applyI18n,
   onPrefsChange,
   localeCode,
+  translateApiError,
 } from './i18n.js'
 import { setupCertificateSettings } from './certificate-settings.js'
 import { setupGaussianRuntime } from './gaussian-runtime.js'
@@ -88,7 +89,12 @@ async function api(path, options = {}) {
       if (response.ok) throw new Error(t('msg.parseError'))
     }
   }
-  if (!response.ok) throw new Error(payload.error || t('msg.requestFailed', { status: response.status }))
+  if (!response.ok) {
+    const err = new Error(translateApiError(payload, t('msg.requestFailed', { status: response.status })))
+    if (payload.code) err.code = payload.code
+    if (payload.args) err.args = payload.args
+    throw err
+  }
   return payload
 }
 
@@ -179,16 +185,16 @@ function stageTextMap() {
     }
   }
   return {
-    extract: '从视频抽取原始帧',
-    gpu: '检查 NVIDIA 显卡', prepare: '准备照片与姿态', features: '提取图像特征', matching: '匹配重叠视角',
-    mapping: '解算相机位姿', adjust: '联合优化 GPS 与姿态', undistort: '去畸变',
-    patchmatch: 'CUDA 多视立体匹配', fusion: '融合深度与法向', surface: '复核多视测量表面',
-    multiview: 'OpenMVS 多视匹配', structure: '优化建筑结构拓扑',
-    densify: '生成稠密点云', reconstruct: '三维构网', polish: '建筑立面平滑', enhance: '贴图视图提清', texture: '生成纹理图集',
-    stereo: '生成表面先验', train: '训练三维高斯', clean: '清理浮空噪点',
-    refine: '精修边缘纹理', appearance: '逐帧曝光一致化', export: '导出 3D Tiles',
-    semantic_2d: '原生 2D 航拍智能解译', semantic_3d: '遮挡感知 3D 图割回投',
-    semantic_instances: '提取建筑与设施层级实例', semantic_export: '导出台账与语义资产', semantic_done: '三维语义解译完成',
+    extract: t('stage.extract'),
+    gpu: t('stage.gpu'), prepare: t('stage.prepare'), features: t('stage.features'), matching: t('stage.matching'),
+    mapping: t('stage.mapping'), adjust: t('stage.adjust'), undistort: t('stage.undistort'),
+    patchmatch: t('stage.patchmatch'), fusion: t('stage.fusion'), surface: t('stage.surface'),
+    multiview: t('stage.multiview'), structure: t('stage.structure'),
+    densify: t('stage.densify'), reconstruct: t('stage.reconstruct'), polish: t('stage.polish'), enhance: t('stage.enhance'), texture: t('stage.texture'),
+    stereo: t('stage.stereo'), train: t('stage.train'), clean: t('stage.clean'),
+    refine: t('stage.refine'), appearance: t('stage.appearance'), export: t('stage.export'),
+    semantic_2d: t('stage.semantic_2d'), semantic_3d: t('stage.semantic_3d'),
+    semantic_instances: t('stage.semantic_instances'), semantic_export: t('stage.semantic_export'), semantic_done: t('stage.semantic_done'),
   }
 }
 
@@ -199,14 +205,12 @@ function progressText(job) {
     if (job.state === 'succeeded') {
       if (isSemanticJob(job)) {
         const cnt = job.report?.instancesTotal
-        return getLang() === 'en'
-          ? (cnt != null ? `3D Semantic ready (${cnt} objects)` : '3D Semantic ready')
-          : (cnt != null ? `三维语义完成（${cnt} 个实例）` : '三维语义完成')
+        return cnt != null ? t('app.done.semanticCount', { count: cnt }) : t('app.done.semantic')
       }
-      if (isMeshJob(job)) return getLang() === 'en' ? 'Textured Mesh exported' : '实景网格已导出'
+      if (isMeshJob(job)) return t('app.done.mesh')
       const splats = job.report?.splats ?? job.report?.inputSplats
-      if (splats == null) return getLang() === 'en' ? '3DGS exported' : '高斯模型已导出'
-      return getLang() === 'en' ? `${splats.toLocaleString(loc)} splats exported` : `已导出 ${splats.toLocaleString(loc)} 个高斯`
+      if (splats == null) return t('app.done.gs')
+      return t('app.done.gsCount', { count: splats.toLocaleString(loc) })
     }
     if (job.state === 'queued') return t('state.queued')
     if (job.state === 'running') {
@@ -1408,10 +1412,10 @@ async function loadSemanticDetailSummary(job, slot) {
     const kpis = document.createElement('div')
     kpis.className = 'sem-card-kpis'
     for (const [lbl, val, sub] of [
-      [getLang() === 'en' ? 'Buildings' : '建筑物', String(counts.building || 0), `${(areas.building || 0).toFixed(0)} m²`],
-      [getLang() === 'en' ? 'Roofs' : '屋顶', String(counts.roof || 0), `${(areas.roof || 0).toFixed(1)} m²`],
-      [getLang() === 'en' ? 'Solar Arrays' : '光伏板', String(counts.solar_panel || 0), `${(areas.solar_panel || 0).toFixed(1)} m²`],
-      [getLang() === 'en' ? 'Trees / Vehicles' : '树木 / 车辆', `${counts.tree_canopy || 0} / ${counts.vehicle || 0}`, t('sem.localBadge')],
+      [t('sem.kpi.buildings'), String(counts.building || 0), `${(areas.building || 0).toFixed(0)} m²`],
+      [t('sem.kpi.roofs'), String(counts.roof || 0), `${(areas.roof || 0).toFixed(1)} m²`],
+      [t('sem.kpi.solar'), String(counts.solar_panel || 0), `${(areas.solar_panel || 0).toFixed(1)} m²`],
+      [t('sem.kpi.treesVehicles'), `${counts.tree_canopy || 0} / ${counts.vehicle || 0}`, t('sem.localBadge')],
     ]) {
       const tile = document.createElement('div')
       tile.className = 'sem-kpi-tile'

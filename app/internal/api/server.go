@@ -713,6 +713,32 @@ func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, map[string]string{"error": message})
 }
 
+func writeKeyedError(w http.ResponseWriter, status int, key, zh string) {
+	writeJSON(w, status, map[string]string{
+		"error": zh,
+		"code":  key,
+	})
+}
+
+func writeCodedError(w http.ResponseWriter, status int, err error) {
+	if err == nil {
+		writeError(w, status, "")
+		return
+	}
+	if key, args, ok := gaussian.ExtractCodedError(err); ok {
+		payload := map[string]any{
+			"error": err.Error(),
+			"code":  key,
+		}
+		if len(args) > 0 {
+			payload["args"] = args
+		}
+		writeJSON(w, status, payload)
+		return
+	}
+	writeError(w, status, err.Error())
+}
+
 func writeJobError(w http.ResponseWriter, err error) {
 	if errors.Is(err, jobs.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err.Error())

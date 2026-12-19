@@ -26,9 +26,18 @@ Host: macOS arm64 (Apple Silicon), Go `1.27.3`, MyGo `v0.11.1`, Homebrew at `/op
 | `app/scripts/build-texrecon.sh` | FAIL (upstream) | Cloned `nmoehrle/mvs-texturing@f3374298`, but upstream `elibs/mve` Makefile hardcodes `-msse2 -msse3 -msse4 -mpopcnt`, which AppleClang rejects on `arm64-apple-darwin`. Script kept for x64 macOS/Linux; Mesh pipeline falls back to OpenMVS `TextureMesh` when `texrecon` is absent. |
 | Go & Node tests | PASS | `go vet ./...`, `go test` across all touched packages (195 passed), `node --test app/web/semantic_logic_test.mjs app/tests/workspace_views.test.cjs` (10 passed). |
 
+## Phase 2 — Trilingual i18n Coverage (Backend Keys + Frontend)
+
+| Item | Result | Notes |
+|------|--------|-------|
+| Backend message keys | PASS | Added `internal/gaussian/messages.go` (`MsgArgs`, `CodedError`, `ExtractCodedError`, `ComponentStatus.setDetail`, `setStageKey`); converted `manager.go`, `reconstruct.go`, `mesh.go`, `api/server.go` (`writeCodedError`/`writeKeyedError`), `api/gaussian_runtime.go`, `api/semantic_routes.go`, and `runner.go` FFmpeg hint. Added `RuntimeStatus.ErrorKey/ErrorArgs`. |
+| Homebrew COLMAP 4.2.1 finding | FIXED | Live probe revealed Homebrew COLMAP 4.2.1 prints `"without GPU support"` instead of `"without CUDA"`. Updated `colmapHasCUDA` to reject both (case-insensitive) and added `TestColmapHasCUDA`. API now reports `colmap: ready=false, source=system, capabilities=["sfm"], detailKey=be.colmap.noCuda`. |
+| Frontend trilingual coverage | PASS | Added 376 trilingual keys (incl. all 87 `be.*` keys) to `app/web/i18n.js`; exported `DICTS`, `tBackend`, `translateApiError`. Removed hardcoded CJK from `gaussian-runtime.js`, `app.js`, `viewer.js`, `preview.js`, `workspace-views.js`, `semantic-logic.js` (`className()` + `// i18n-exempt` taxonomy fallback names), `semantic-viewer.js`, and `viewer-measure.js`. |
+| Coverage & regression tests | PASS | `app/tests/i18n_coverage.test.mjs` (5/5 checks), total 15/15 Node tests passed; `go vet ./...`, `go test ./internal/gaussian ./internal/api ./web` passed. |
+| Headless EN `/#runtime` check | PASS | Verified via `playwright-cli` in EN mode: only `"简"` and `"繁"` language buttons contain CJK characters. Screenshot captured at `scratch/phase2-runtime-en.png`. |
+
 ## Not Yet Verified (to be updated in later phases)
 
-- Phase 2: 100% trilingual i18n coverage (backend message keys + frontend strings)
 - Phase 3: Studio UI overhaul (custom controls, Project→Runs tree, command palette, 2-column Studio, Runs table, Viewport embed + postMessage, file browser + preflight)
 - Phase 4: Real MyGo desktop window run & screen capture
 - Phase 5: macOS non-CUDA end-to-end reconstruction (Mesh / 3DGS Brush / Semantic)

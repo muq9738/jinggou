@@ -9,43 +9,18 @@ import {
   computeInstanceMetrics,
   computeSceneSummary,
   getClassInfo,
+  className,
   indexManifestInstances,
 } from './semantic-logic.js';
 import { createSemanticPointPicker } from './viewer-measure.js';
-import { getLang } from './i18n.js';
+import { t, localeCode } from './i18n.js';
 
 const C = Cesium;
 
-const STAGE_LABELS_BY_LANG = {
-  en: {
-    prepare: 'Restoring camera poses & undistorted views…',
-    semantic_2d: 'Native 2D aerial inference (CoreML / TensorRT)…',
-    semantic_3d: '3D occlusion-aware backprojection & CRF…',
-    semantic_instances: 'Extracting building → roof → PV hierarchy…',
-    semantic_export: 'Exporting survey ledgers & multi-format assets…',
-    semantic_done: 'Semantic analysis ready, lighting up layers…',
-  },
-  'zh-CN': {
-    prepare: '恢复相机位姿与去畸变视图…',
-    semantic_2d: '原生航拍 2D 识别（CoreML / TensorRT）…',
-    semantic_3d: '3D 遮挡回投与表面保边图割…',
-    semantic_instances: '提取建筑→屋顶→光伏层级实例…',
-    semantic_export: '生成勘测台账与多格式资产…',
-    semantic_done: '解译完成，正在点亮图层…',
-  },
-  'zh-TW': {
-    prepare: '恢復相機姿態與去畸變視圖…',
-    semantic_2d: '原生航拍 2D 辨識（CoreML / TensorRT）…',
-    semantic_3d: '3D 遮擋回投與表面保邊圖割…',
-    semantic_instances: '萃取建築→屋頂→光電層級實例…',
-    semantic_export: '產生勘測台帳與多格式資產…',
-    semantic_done: '解譯完成，正在點亮圖層…',
-  },
-};
-
-function stageLabelFor(key) {
-  const dict = STAGE_LABELS_BY_LANG[getLang()] || STAGE_LABELS_BY_LANG['zh-CN'];
-  return dict[key] || STAGE_LABELS_BY_LANG['zh-CN'][key] || key;
+function stageLabelFor(stage) {
+  const key = `sem.stage.${stage}`;
+  const val = t(key);
+  return val === key ? '' : val;
 }
 
 export async function installSemanticViewer({
@@ -142,7 +117,7 @@ export async function installSemanticViewer({
   const handler = new C.ScreenSpaceEventHandler(scene.canvas);
 
   reclassSel.replaceChildren(
-    ...SEMANTIC_CLASSES.map(c => new Option(`${c.id}: ${c.name}`, String(c.id))),
+    ...SEMANTIC_CLASSES.map(c => new Option(`${c.id}: ${className(c, t)}`, String(c.id))),
   );
   reclassSel.value = '5';
 
@@ -283,22 +258,22 @@ export async function installSemanticViewer({
     if (pointsLoading && !forceReload) return pointsLoading;
     pointsLoading = (async () => {
       try {
-        setStatus('正在加载语义点属性流…');
+        setStatus(t('sem.status.loadingPoints'));
         const target = gaussian ? 'auto' : 'points';
         const resp = await fetch(`${jobURL}/semantic/points?target=${target}&maxPoints=400000`, {
           headers: authHeaders,
         });
-        if (!resp.ok) throw new Error(`语义点流请求失败 (${resp.status})`);
+        if (!resp.ok) throw new Error(t('sem.status.pointsReqErr', { status: resp.status }));
         const raw = await resp.arrayBuffer();
         const arr = new Float32Array(raw);
-        if (arr.length % 6 !== 0) throw new Error('语义点流长度异常');
+        if (arr.length % 6 !== 0) throw new Error(t('sem.status.pointsLenErr'));
         if (destroyed) return null;
         pointsBuffer = arr;
         pointPicker.setPoints(arr);
         setStatus('');
         return arr;
       } catch (err) {
-        setStatus(err.message || '语义点流加载失败', true);
+        setStatus(err.message || t('sem.status.pointsLoadErr'), true);
         return null;
       } finally {
         pointsLoading = null;
@@ -314,7 +289,7 @@ export async function installSemanticViewer({
     if (semanticTilesetLoading) return semanticTilesetLoading;
     semanticTilesetLoading = (async () => {
       try {
-        setStatus('正在加载 3D Tiles 1.1 语义元数据网格…');
+        setStatus(t('sem.status.loadingTiles'));
         const url = new URL(`${jobURL}/semantic/files/${rel}`, location.origin).href;
         const resource = new C.Resource({ url, headers: authHeaders, retryAttempts: 2 });
         const next = await C.Cesium3DTileset.fromUrl(resource, {
@@ -335,7 +310,7 @@ export async function installSemanticViewer({
         setStatus('');
         return semanticTileset;
       } catch (err) {
-        setStatus(`语义网格加载失败，已切换点云着色：${err.message || err}`, true);
+        setStatus(t('sem.status.tilesFallback', { err: err.message || err }), true);
         return null;
       } finally {
         semanticTilesetLoading = null;
@@ -425,19 +400,19 @@ export async function installSemanticViewer({
   function renderOverviewKpis() {
     const sum = computeSceneSummary(manifest);
     if (covPillEl) {
-      covPillEl.textContent = `覆盖 ${(sum.labeledRatio * 100).toFixed(1)}% · ${sum.totalInstances} 对象`;
+      covPillEl.textContent = t('sem.covPill', { pct: (sum.labeledRatio * 100).toFixed(1), count: sum.totalInstances });
     }
     if (undoBtn) undoBtn.disabled = busy || sum.revisionsCount === 0;
     if (resetBtn) resetBtn.disabled = busy || sum.revisionsCount === 0;
     if (undoBtn) {
-      undoBtn.textContent = sum.revisionsCount > 0 ? `撤销 (${sum.revisionsCount})` : '撤销';
+      undoBtn.textContent = sum.revisionsCount > 0 ? t('sem.undoCount', { count: sum.revisionsCount }) : t('sem.undo');
     }
     if (!kpiGridEl) return;
     const cards = [
-      ['建筑物', `${sum.buildingCount} 栋`, `${sum.buildingAreaM2.toFixed(0)} m²`],
-      ['屋顶面', `${sum.roofCount} 块`, `${sum.roofAreaM2.toFixed(1)} m²`],
-      ['光伏阵列', `${sum.solarCount} 处`, `${sum.solarAreaM2.toFixed(1)} m²`],
-      ['树木 / 车辆', `${sum.treeCount} / ${sum.vehicleCount}`, `院墙 ${sum.courtyardCount} 处`],
+      [t('sem.kpi.buildings'), t('sem.kpi.buildingsCount', { count: sum.buildingCount }), `${sum.buildingAreaM2.toFixed(0)} m²`],
+      [t('sem.kpi.roofs'), t('sem.kpi.roofsCount', { count: sum.roofCount }), `${sum.roofAreaM2.toFixed(1)} m²`],
+      [t('sem.kpi.solar'), t('sem.kpi.solarCount', { count: sum.solarCount }), `${sum.solarAreaM2.toFixed(1)} m²`],
+      [t('sem.kpi.treesVehicles'), `${sum.treeCount} / ${sum.vehicleCount}`, t('sem.kpi.courtyardCount', { count: sum.courtyardCount })],
     ];
     kpiGridEl.replaceChildren(...cards.map(([label, val, sub]) => {
       const el = document.createElement('div');
@@ -477,13 +452,13 @@ export async function installSemanticViewer({
       swatch.className = 'sem-swatch';
       swatch.style.background = c.hex;
       const nameSpan = document.createElement('span');
-      nameSpan.textContent = `${c.name}${count ? ` (${count.toLocaleString('zh-CN')})` : ''}`;
+      nameSpan.textContent = `${className(c, t)}${count ? ` (${count.toLocaleString(localeCode())})` : ''}`;
       label.append(chk, swatch, nameSpan);
 
       const isoBtn = document.createElement('button');
       isoBtn.type = 'button';
       isoBtn.className = `sem-iso-btn${isolatedClassId === c.id ? ' active' : ''}`;
-      isoBtn.textContent = isolatedClassId === c.id ? '取消' : '孤立';
+      isoBtn.textContent = isolatedClassId === c.id ? t('sem.btn.cancelIso') : t('sem.btn.isolate');
       isoBtn.addEventListener('click', () => {
         if (isolatedClassId === c.id) {
           isolatedClassId = null;
@@ -534,7 +509,7 @@ export async function installSemanticViewer({
       query: searchQuery,
     });
     if (groups.length === 0) {
-      instListEl.innerHTML = '<div class="sem-empty">没有匹配的对象</div>';
+      instListEl.innerHTML = `<div class="sem-empty">${t('sem.emptyMatch')}</div>`;
       return;
     }
 
@@ -559,7 +534,7 @@ export async function installSemanticViewer({
       dot.style.background = cls.hex;
       const title = document.createElement('span');
       title.className = 'sem-inst-title';
-      title.textContent = `${rec.object_id || `#${iid}`} · ${cls.name}`;
+      title.textContent = `${rec.object_id || `#${iid}`} · ${className(cls, t)}`;
       const meta = document.createElement('small');
       meta.textContent = `${Number(rec.area_m2 || 0).toFixed(1)}m²`;
       btn.append(dot, title, meta);
@@ -571,8 +546,8 @@ export async function installSemanticViewer({
       const flyBtn = document.createElement('button');
       flyBtn.type = 'button';
       flyBtn.className = 'sem-fly-btn';
-      flyBtn.textContent = '定位';
-      flyBtn.title = `平滑飞向 ${rec.object_id}`;
+      flyBtn.textContent = t('sem.btn.fly');
+      flyBtn.title = t('sem.btn.flyTitle', { id: rec.object_id });
       flyBtn.addEventListener('click', event => {
         event.stopPropagation();
         selectInstance(iid, { append: false, fly: true });
@@ -612,17 +587,17 @@ export async function installSemanticViewer({
     if (resetBtn) resetBtn.disabled = busy || sum.revisionsCount === 0;
 
     if (!hasAny) {
-      selCardEl.innerHTML = '<p class="sem-hint">点击上方对象树定位，或开启「点选对象」直接在 3D 模型上选中；按住 Shift 可多选合并。</p>';
+      selCardEl.innerHTML = `<p class="sem-hint">${t('sem.sel.hint')}</p>`;
       return;
     }
     if (!hasOne) {
       const labels = selectedIds.map(id => index.byId.get(id)?.object_id || `#${id}`).join('、');
-      selCardEl.innerHTML = `<div class="sem-sel-head"><strong>已多选 ${selectedIds.length} 个对象</strong></div><p class="sem-sel-meta">${labels}</p>`;
+      selCardEl.innerHTML = `<div class="sem-sel-head"><strong>${t('sem.sel.multi', { count: selectedIds.length })}</strong></div><p class="sem-sel-meta">${labels}</p>`;
       return;
     }
     const h = index.getHierarchy(selectedIds[0]);
     if (!h) {
-      selCardEl.innerHTML = `<div class="sem-sel-head"><strong>对象 #${selectedIds[0]}</strong></div>`;
+      selCardEl.innerHTML = `<div class="sem-sel-head"><strong>${t('sem.sel.single', { id: selectedIds[0] })}</strong></div>`;
       return;
     }
     const rec = h.instance;
@@ -633,19 +608,19 @@ export async function installSemanticViewer({
     const head = document.createElement('div');
     head.className = 'sem-sel-head';
     const titleEl = document.createElement('strong');
-    titleEl.textContent = `${rec.object_id} · ${cls.name}`;
+    titleEl.textContent = `${rec.object_id} · ${className(cls, t)}`;
     const flyNow = document.createElement('button');
     flyNow.type = 'button';
     flyNow.className = 'sem-link-btn';
-    flyNow.textContent = '飞向定位';
+    flyNow.textContent = t('sem.btn.flyNow');
     flyNow.addEventListener('click', () => flyToInstance(rec));
     head.append(titleEl, flyNow);
 
     const meta = document.createElement('div');
     meta.className = 'sem-sel-meta';
     meta.textContent = metrics
-      ? `面积 ${metrics.areaM2} m² · 高 ${metrics.heightM} m · ${metrics.lengthM}×${metrics.widthM} m · 置信度 ${(Number(rec.confidence || 0) * 100).toFixed(0)}%`
-      : `面积 ${rec.area_m2 ?? 0} m² · 置信度 ${(Number(rec.confidence || 0) * 100).toFixed(0)}%`;
+      ? t('sem.sel.metricsFull', { area: metrics.areaM2, height: metrics.heightM, length: metrics.lengthM, width: metrics.widthM, conf: (Number(rec.confidence || 0) * 100).toFixed(0) })
+      : t('sem.sel.metricsShort', { area: rec.area_m2 ?? 0, conf: (Number(rec.confidence || 0) * 100).toFixed(0) });
 
     selCardEl.append(head, meta);
 
@@ -656,7 +631,7 @@ export async function installSemanticViewer({
         const pb = document.createElement('button');
         pb.type = 'button';
         pb.className = 'sem-hier-chip';
-        pb.textContent = `↑ 所属 ${h.parent.object_id}`;
+        pb.textContent = t('sem.sel.parent', { id: h.parent.object_id });
         pb.addEventListener('click', () => selectInstance(h.parent.instance_id, { fly: true }));
         chips.append(pb);
       }
@@ -694,7 +669,7 @@ export async function installSemanticViewer({
     exitCutLineMode();
     busy = true;
     renderSelectionCard();
-    setStatus(action === 'undo' ? '正在撤销上一步修订…' : action === 'reset' ? '正在恢复 AI 初始结果…' : '正在保存语义修订…');
+    setStatus(action === 'undo' ? t('sem.status.undoing') : action === 'reset' ? t('sem.status.resetting') : t('sem.status.saving'));
     try {
       const resp = await fetch(`${jobURL}/semantic/overrides`, {
         method: 'POST',
@@ -702,7 +677,7 @@ export async function installSemanticViewer({
         body: JSON.stringify(payload),
       });
       const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || `修订失败 (${resp.status})`);
+      if (!resp.ok) throw new Error(data.error || t('sem.err.overrideHttp', { status: resp.status }));
       if (data.manifest) {
         manifest = data.manifest;
         index = indexManifestInstances(manifest);
@@ -721,19 +696,19 @@ export async function installSemanticViewer({
       renderSelectionCard();
       await applyVisualStyle();
       const actionMsg = action === 'undo'
-        ? '已撤销上一步修订'
+        ? t('sem.done.undo')
         : action === 'reset'
-          ? '已恢复至 AI 初始识别结果'
+          ? t('sem.done.reset')
           : action === 'merge'
-            ? '已完成对象合并'
+            ? t('sem.done.merge')
             : action === 'split'
-              ? '已完成对象拆分'
-              : '已完成重分类';
-      setStatus(`${actionMsg}（共 ${manifest.instances.length} 个对象）`);
+              ? t('sem.done.split')
+              : t('sem.done.reclassify');
+      setStatus(t('sem.done.overrideSummary', { action: actionMsg, count: manifest.instances.length }));
       notify(actionMsg);
     } catch (err) {
-      setStatus(err.message || '语义修订失败', true);
-      notify(err.message || '语义修订失败');
+      setStatus(err.code ? t(err.code, err.args) : (err.message || t('sem.err.override')), true);
+      notify(err.code ? t(err.code, err.args) : (err.message || t('sem.err.override')));
     } finally {
       busy = false;
       renderOverviewKpis();
@@ -741,7 +716,7 @@ export async function installSemanticViewer({
     }
   }
 
-  async function runExport(body, label = '正在导出语义资产…') {
+  async function runExport(body, label = t('sem.status.exporting')) {
     if (busy || !manifest) return;
     busy = true;
     renderSelectionCard();
@@ -754,7 +729,7 @@ export async function installSemanticViewer({
         body: JSON.stringify(body),
       });
       const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || `导出失败 (${resp.status})`);
+      if (!resp.ok) throw new Error(data.error || t('sem.err.exportHttp', { status: resp.status }));
       if (data.manifest) {
         manifest = data.manifest;
         index = indexManifestInstances(manifest);
@@ -763,27 +738,27 @@ export async function installSemanticViewer({
       const links = [];
 
       if (data.survey) {
-        if (data.survey.csv) links.push({ label: 'Excel 勘测台账 (.csv)', rel: data.survey.csv });
-        if (data.survey.geojson) links.push({ label: 'GIS 矢量轮廓 (.geojson)', rel: data.survey.geojson });
-        if (data.survey.dxf) links.push({ label: 'AutoCAD 图纸 (.dxf)', rel: data.survey.dxf });
+        if (data.survey.csv) links.push({ label: t('sem.export.csv'), rel: data.survey.csv });
+        if (data.survey.geojson) links.push({ label: t('sem.export.geojson'), rel: data.survey.geojson });
+        if (data.survey.dxf) links.push({ label: t('sem.export.dxf'), rel: data.survey.dxf });
       }
       if (data.clean_scene) {
         const cs = data.clean_scene;
-        if (cs.gaussian_spz) links.push({ label: '纯净无车 3DGS (.spz)', rel: cs.gaussian_spz });
-        if (cs.gaussian_ply) links.push({ label: '纯净无车 3DGS (.ply)', rel: cs.gaussian_ply });
-        if (cs.mesh_glb) links.push({ label: '纯净无车网格 (.glb)', rel: cs.mesh_glb });
-        if (cs.points_ply) links.push({ label: '纯净无车点云 (.ply)', rel: cs.points_ply });
-        if (cs.points_pcd) links.push({ label: '纯净无车点云 (.pcd)', rel: cs.points_pcd });
+        if (cs.gaussian_spz) links.push({ label: t('sem.export.cleanSpz'), rel: cs.gaussian_spz });
+        if (cs.gaussian_ply) links.push({ label: t('sem.export.cleanPly'), rel: cs.gaussian_ply });
+        if (cs.mesh_glb) links.push({ label: t('sem.export.cleanGlb'), rel: cs.mesh_glb });
+        if (cs.points_ply) links.push({ label: t('sem.export.cleanPtsPly'), rel: cs.points_ply });
+        if (cs.points_pcd) links.push({ label: t('sem.export.cleanPtsPcd'), rel: cs.points_pcd });
       }
       if (body.instances?.length) {
         for (const rec of manifest.instances || []) {
           if (body.instances[0] !== 'all' && !body.instances.includes(rec.object_id)) continue;
           for (const [key, title] of [
-            ['mesh_glb', '网格 GLB'],
+            ['mesh_glb', t('sem.export.meshGlb')],
             ['gaussian_spz', '3DGS SPZ'],
             ['gaussian_ply', '3DGS PLY'],
-            ['points_ply', '点云 PLY'],
-            ['points_pcd', '点云 PCD'],
+            ['points_ply', t('sem.export.ptsPly')],
+            ['points_pcd', t('sem.export.ptsPcd')],
           ]) {
             const rel = rec.exports?.[key];
             if (rel) links.push({ label: `${rec.object_id} · ${title}`, rel });
@@ -794,16 +769,16 @@ export async function installSemanticViewer({
         for (const [clsKey, cRec] of Object.entries(manifest.class_exports || {})) {
           if (body.classes[0] !== 'all' && !body.classes.includes(clsKey)) continue;
           for (const key of ['mesh_glb', 'gaussian_spz', 'points_ply']) {
-            if (cRec[key]) links.push({ label: `类别 ${clsKey} (${key})`, rel: cRec[key] });
+            if (cRec[key]) links.push({ label: t('sem.export.classItem', { cls: clsKey, fmt: key }), rel: cRec[key] });
           }
         }
       }
-      if (data.full_scene?.points_ply) links.push({ label: '全场景语义点云 (.ply)', rel: data.full_scene.points_ply });
-      if (data.full_scene?.points_pcd) links.push({ label: '全场景语义点云 (.pcd)', rel: data.full_scene.points_pcd });
-      if (data.tileset_mesh_3d?.tileset_json) links.push({ label: '可交互 3D Tiles 1.1 (tileset.json)', rel: data.tileset_mesh_3d.tileset_json });
+      if (data.full_scene?.points_ply) links.push({ label: t('sem.export.fullPly'), rel: data.full_scene.points_ply });
+      if (data.full_scene?.points_pcd) links.push({ label: t('sem.export.fullPcd'), rel: data.full_scene.points_pcd });
+      if (data.tileset_mesh_3d?.tileset_json) links.push({ label: t('sem.export.tiles3d'), rel: data.tileset_mesh_3d.tileset_json });
 
       if (links.length === 0) {
-        exportResultsEl.innerHTML = '<div class="sem-empty">导出完成（未匹配到可下载文件）</div>';
+        exportResultsEl.innerHTML = `<div class="sem-empty">${t('sem.export.empty')}</div>`;
       } else {
         exportResultsEl.replaceChildren(...links.slice(0, 24).map(item => {
           const a = document.createElement('a');
@@ -815,11 +790,11 @@ export async function installSemanticViewer({
           return a;
         }));
       }
-      setStatus(`导出完成（耗时 ${data.export_runtime_seconds ?? 0}s）`);
-      notify('资产导出完成，可点击链接直接下载');
+      setStatus(t('sem.export.doneTime', { sec: data.export_runtime_seconds ?? 0 }));
+      notify(t('sem.export.doneToast'));
     } catch (err) {
-      setStatus(err.message || '导出失败', true);
-      notify(err.message || '导出失败');
+      setStatus(err.message || t('sem.err.export'), true);
+      notify(err.message || t('sem.err.export'));
     } finally {
       busy = false;
       renderSelectionCard();
@@ -861,14 +836,14 @@ export async function installSemanticViewer({
     if (cutLineMode) {
       const pt = await pickLocalPointAt(event.position);
       if (!pt) {
-        setStatus('请点击模型表面以确定切线端点', true);
+        setStatus(t('sem.cut.pickSurface'), true);
         return;
       }
       if (!cutLineP0) {
         cutLineP0 = pt;
-        cutHintEl.textContent = '第 2/2 点：在目标表面点击切线终点完成切分';
+        cutHintEl.textContent = t('sem.cut.step2');
         updateOverlayWireframes();
-        setStatus('已确定切线起点 A，请点击终点 B');
+        setStatus(t('sem.cut.step1Done'));
       } else {
         const p0 = cutLineP0;
         await applyOverrideAction('split', { splitMethod: 'cut_line', lineP0: p0, lineP1: pt });
@@ -904,11 +879,11 @@ export async function installSemanticViewer({
       selectInstance(hitInstanceId, { append: shiftMulti, fly: false });
       switchTab('tree');
       const rec = index.byId.get(hitInstanceId);
-      setStatus(`已选中 ${rec?.object_id || `#${hitInstanceId}`} (${getClassInfo(hitClassId || rec?.semantic_class_id).name})`);
+      setStatus(t('sem.pick.selected', { id: rec?.object_id || `#${hitInstanceId}`, cls: className(getClassInfo(hitClassId || rec?.semantic_class_id), t) }));
     } else if (hitClassId > 0) {
-      setStatus(`点击位置为 ${getClassInfo(hitClassId).name}（背景地类，非独立实例）`);
+      setStatus(t('sem.pick.background', { cls: className(getClassInfo(hitClassId), t) }));
     } else {
-      setStatus('未命中语义对象，请点击建筑 / 屋顶 / 光伏 / 树木表面');
+      setStatus(t('sem.pick.miss'));
     }
   }, C.ScreenSpaceEventType.LEFT_CLICK);
 
@@ -948,7 +923,7 @@ export async function installSemanticViewer({
         if (!resp.ok) return;
         const job = await resp.json();
         const stg = job.progress?.stage || '';
-        progressStageEl.textContent = stageLabelFor(stg) || (job.state === 'queued' ? '排队等待本地引擎…' : '正在本地执行智能解译…');
+        progressStageEl.textContent = stageLabelFor(stg) || (job.state === 'queued' ? t('sem.progress.queued') : t('sem.progress.running'));
         const stagePct = { prepare: 15, semantic_2d: 48, semantic_3d: 72, semantic_instances: 86, semantic_export: 94, semantic_done: 100 };
         progressBarEl.style.width = `${stagePct[stg] || Math.min(90, 12 + elapsedSec * 1.3)}%`;
 
@@ -961,15 +936,15 @@ export async function installSemanticViewer({
             const loaded = await mResp.json();
             activateStudioWithManifest(loaded);
             setMode('semantic-class');
-            notify('本地智能解译完成，已点亮三维语义图层');
+            notify(t('sem.done.toast'));
           }
         } else if (job.state === 'failed' || job.state === 'canceled') {
           stopPolling();
           progressBoxEl.hidden = true;
           startBtn.disabled = false;
           toggleBtn.classList.remove('running');
-          setStatus(job.error || '智能解译未能完成', true);
-          notify(job.error || '智能解译失败');
+          setStatus(job.error || t('sem.err.runFailed'), true);
+          notify(job.error || t('sem.err.runFailedShort'));
         }
       } catch {
         // Ignore transient poll glitches.
@@ -984,12 +959,12 @@ export async function installSemanticViewer({
     studioEl.hidden = true;
     toggleBtn.classList.remove('has-data');
     if (statusInfo?.runtimeReady) {
-      runtimeHintEl.textContent = `引擎已就绪：${statusInfo.runtimeDetail || '原生 C++20 硬件加速'}`;
+      runtimeHintEl.textContent = t('sem.runtime.ready', { detail: statusInfo.runtimeDetail || t('sem.runtime.nativeDefault') });
       startBtn.disabled = false;
     } else {
       runtimeHintEl.textContent = statusInfo?.runtimeDetail
-        ? `请先在主界面「引擎管理」导入静态航拍模型包：${statusInfo.runtimeDetail}`
-        : '请先在主界面「引擎管理」导入三维智能解译模型包（零 Python）。';
+        ? t('sem.runtime.missingDetail', { detail: statusInfo.runtimeDetail })
+        : t('sem.runtime.missingDefault');
       startBtn.disabled = true;
     }
     if (statusInfo?.activeJobId) {
@@ -1011,7 +986,7 @@ export async function installSemanticViewer({
   startBtn.addEventListener('click', async () => {
     if (startBtn.disabled) return;
     startBtn.disabled = true;
-    setStatus('正在提交本地智能解译任务…');
+    setStatus(t('sem.status.submitting'));
     try {
       const resp = await fetch(`${jobURL}/semantic`, {
         method: 'POST',
@@ -1019,13 +994,13 @@ export async function installSemanticViewer({
         body: JSON.stringify({ backend: presetSel.value || 'balanced', export: true }),
       });
       const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || `启动失败 (${resp.status})`);
+      if (!resp.ok) throw new Error(data.error || t('sem.err.startHttp', { status: resp.status }));
       setStatus('');
       startPollingSemanticJob(data.id);
     } catch (err) {
       startBtn.disabled = false;
-      setStatus(err.message || '启动智能解译失败', true);
-      notify(err.message || '启动智能解译失败');
+      setStatus(err.message || t('sem.err.startFailed'), true);
+      notify(err.message || t('sem.err.startFailed'));
     }
   });
 
@@ -1069,7 +1044,7 @@ export async function installSemanticViewer({
     if (pickActive && (gaussian || !manifest?.bindings?.tileset_mesh_3d?.tileset_json)) {
       await ensurePointsBuffer();
     }
-    setStatus(pickActive ? '点选已开启：点击 3D 模型表面即可选中对象' : '');
+    setStatus(pickActive ? t('sem.pick.enabled') : '');
   });
 
   multiChk.addEventListener('change', () => { multiSelect = multiChk.checked; });
@@ -1083,13 +1058,13 @@ export async function installSemanticViewer({
   splitBtn.addEventListener('click', () => applyOverrideAction('split'));
   undoBtn.addEventListener('click', () => applyOverrideAction('undo'));
   resetBtn.addEventListener('click', () => {
-    if (window.confirm('确定放弃所有手工修订并恢复为 AI 初始识别结果吗？')) {
+    if (window.confirm(t('sem.confirm.reset'))) {
       applyOverrideAction('reset');
     }
   });
 
   cutLineBtn.addEventListener('click', async () => {
-    if (selectedIds.length !== 1) return notify('请先选中 1 个需要切分的对象');
+    if (selectedIds.length !== 1) return notify(t('sem.cut.needOne'));
     if (cutLineMode) {
       exitCutLineMode();
       return;
@@ -1097,37 +1072,37 @@ export async function installSemanticViewer({
     cutLineMode = true;
     cutLineP0 = null;
     cutBannerEl.hidden = false;
-    cutHintEl.textContent = '第 1/2 点：在目标表面点击切线起点';
+    cutHintEl.textContent = t('sem.cut.step1');
     cutLineBtn.classList.add('active');
     if (gaussian || !manifest?.bindings?.tileset_mesh_3d?.tileset_json) {
       await ensurePointsBuffer();
     }
-    setStatus('划线切分已开启：请在对象表面依次点选两个端点');
+    setStatus(t('sem.cut.enabled'));
   });
   cutCancelBtn.addEventListener('click', () => {
     exitCutLineMode();
-    setStatus('已取消划线切分');
+    setStatus(t('sem.cut.canceled'));
   });
 
   exportSurveyBtn.addEventListener('click', () => {
-    runExport({ survey: true }, '正在生成屋顶与光伏勘测台账及矢量轮廓…');
+    runExport({ survey: true }, t('sem.export.surveyMsg'));
   });
   exportCleanBtn.addEventListener('click', () => {
-    runExport({ cleanScene: true, tiles3d: false }, '正在剔除车辆与干扰点并导出纯净底图…');
+    runExport({ cleanScene: true, tiles3d: false }, t('sem.export.cleanMsg'));
   });
   exportSelBtn.addEventListener('click', () => {
     const oids = selectedIds.map(id => index.byId.get(id)?.object_id).filter(Boolean);
-    if (oids.length === 0) return notify('请先在对象树或 3D 画面中选中对象');
-    runExport({ instances: oids, tiles3d: false }, `正在导出 ${oids.length} 个单体资产…`);
+    if (oids.length === 0) return notify(t('sem.export.needSel'));
+    runExport({ instances: oids, tiles3d: false }, t('sem.export.instMsg', { count: oids.length }));
   });
   exportClassBtn.addEventListener('click', () => {
     const visibleKeys = SEMANTIC_CLASSES
       .filter(c => c.id > 0 && !hiddenClassIds.has(c.id))
       .map(c => c.key);
-    runExport({ classes: visibleKeys, tiles3d: false }, '正在导出当前可见类别资产…');
+    runExport({ classes: visibleKeys, tiles3d: false }, t('sem.export.visMsg'));
   });
   exportAllBtn.addEventListener('click', () => {
-    runExport({ classes: ['all'], instances: ['all'], fullCloud: true, tiles3d: true, survey: true }, '正在全量导出台账、资产与 3D Tiles 1.1…');
+    runExport({ classes: ['all'], instances: ['all'], fullCloud: true, tiles3d: true, survey: true }, t('sem.export.allMsg'));
   });
 
   const onKeyDown = event => {

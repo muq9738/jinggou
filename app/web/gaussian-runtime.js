@@ -1,6 +1,6 @@
 // 照片建模外部组件模块化管理：支持本机 Python 复用、便携下载、在线安装与免校验离线包导入。
 
-import { t } from './i18n.js'
+import { t, tBackend } from './i18n.js'
 
 const headers = { 'X-Jinggou-Settings': '1' }
 
@@ -19,6 +19,7 @@ function sourceLabel(comp) {
     case 'managed': return t('gr.srcManaged')
     case 'settings': return t('gr.srcSettings')
     case 'bundled': return t('gr.srcBundled')
+    case 'system': return t('gr.srcSystem')
     default: return ''
   }
 }
@@ -69,6 +70,30 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
   const isDesktopPicker = () => Boolean(getConfig()?.filePickerAvailable)
   const isDirPicker = () => Boolean(getConfig()?.pickerAvailable)
 
+  const isWin = () => String(status?.platform || getConfig()?.platform || '').startsWith('windows')
+  const exeExts = () => (isWin() ? ['exe'] : [])
+  const examplePath = kind => {
+    const w = isWin()
+    switch (kind) {
+      case 'runtimeDir': return w ? 'D:\\jinggou-engines' : '~/Library/Application Support/JingGou/gaussian'
+      case 'bundle': return w ? 'D:\\jinggou-gaussian-runtime.zip' : '~/Downloads/jinggou-gaussian-runtime.zip'
+      case 'python': return w ? 'C:\\Python312\\python.exe' : '/opt/homebrew/bin/python3'
+      case 'pythonArchive': return w ? 'D:\\python-venv.zip' : '~/Downloads/python-venv.zip'
+      case 'brush': return w ? 'D:\\brush_app.exe' : '~/Downloads/brush_app'
+      case 'colmapArchive': return w ? 'D:\\colmap-x64-windows-cuda.zip' : '~/Downloads/colmap-arm64-macos.zip'
+      case 'colmapExe': return w ? 'C:\\Tools\\COLMAP\\bin\\colmap.exe' : '/opt/homebrew/bin/colmap'
+      case 'openmvsArchive': return w ? 'D:\\OpenMVS_Windows_x64_CUDA.7z' : '~/Downloads/OpenMVS_macOS_arm64.zip'
+      case 'openmvsDir': return w ? 'D:\\jinggou-engines\\openmvs' : '~/Library/Application Support/JingGou/gaussian/openmvs'
+      case 'texreconArchive': return w ? 'D:\\texrecon-bundle.zip' : '~/Downloads/texrecon-bundle.zip'
+      case 'texreconExe': return w ? 'D:\\jinggou-engines\\texrecon\\texrecon.exe' : '/usr/local/bin/texrecon'
+      case 'cudaWheels': return w ? 'D:\\cuda-wheels.zip' : '~/Downloads/cuda-wheels.zip'
+      case 'semModelsArchive': return w ? 'D:\\jinggou-semantic-models.zip' : '~/Downloads/jinggou-semantic-models.zip'
+      case 'semModelsDir': return '.agent/semantic-models'
+      case 'semPython': return w ? '.agent\\venv-semantic\\Scripts\\python.exe' : '.agent/venv-semantic/bin/python'
+      default: return ''
+    }
+  }
+
   async function pickOrPromptFile(title, extensions, placeholder) {
     if (isDesktopPicker()) {
       const res = await api('/api/pick-file', {
@@ -77,7 +102,7 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
       })
       return (res.path || '').trim()
     }
-    const typed = window.prompt(`${title}\n请输入本机完整路径：`, placeholder || '')
+    const typed = window.prompt(`${title}\n${t('gr.promptPathSuffix')}`, placeholder || '')
     return typed ? typed.trim() : ''
   }
 
@@ -89,8 +114,31 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
       })
       return (res.path || '').trim()
     }
-    const typed = window.prompt(`${title}\n请输入本机完整目录路径：`, placeholder || '')
+    const typed = window.prompt(`${title}\n${t('gr.promptDirSuffix')}`, placeholder || '')
     return typed ? typed.trim() : ''
+  }
+
+  function renderCompMeta(detailEl, comp, extraParts = [], pathLabelKey = 'gr.pathPrefix') {
+    if (!detailEl) return
+    const text = [
+      tBackend(comp, 'detail') || '',
+      comp?.path ? `${t(pathLabelKey)}: ${comp.path}` : '',
+      sourceLabel(comp) ? `${t('gr.srcPrefix')}: ${sourceLabel(comp)}` : '',
+      ...extraParts,
+    ].filter(Boolean).join(' · ')
+    detailEl.textContent = text
+    let hintEl = detailEl.parentElement?.querySelector('.gr-install-hint')
+    if (comp?.installHint && !comp?.ready && !comp?.notApplicable) {
+      if (!hintEl) {
+        hintEl = document.createElement('code')
+        hintEl.className = 'gr-install-hint mono-dim'
+        detailEl.insertAdjacentElement('afterend', hintEl)
+      }
+      hintEl.textContent = comp.installHint
+      hintEl.hidden = false
+    } else if (hintEl) {
+      hintEl.hidden = true
+    }
   }
 
   function stopPoll() {
@@ -168,14 +216,17 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
     const notesEl = $('#gr-engine-notes')
     const notes = []
     if (currentMode === 'mesh' || currentMode === 'all') {
-      if (status.meshDetail) notes.push({ kind: 'warn', text: t('gr.noteMesh', { detail: status.meshDetail }) })
+      const md = tBackend(status, 'meshDetail')
+      if (md) notes.push({ kind: 'warn', text: t('gr.noteMesh', { detail: md }) })
     }
     if (currentMode === 'gaussian' || currentMode === 'all') {
-      if (status.cudaDetail) notes.push({ kind: 'warn', text: t('gr.noteCuda', { detail: status.cudaDetail }) })
-      if (status.mvsDetail) notes.push({ kind: 'warn', text: t('gr.noteMvs', { detail: status.mvsDetail }) })
+      const cd = tBackend(status, 'cudaDetail')
+      if (cd) notes.push({ kind: 'warn', text: t('gr.noteCuda', { detail: cd }) })
+      const mvd = tBackend(status, 'mvsDetail')
+      if (mvd) notes.push({ kind: 'warn', text: t('gr.noteMvs', { detail: mvd }) })
     }
     if (!ready && status.error) {
-      notes.push({ kind: 'error', text: t('gr.noteUnavailable', { err: status.error }) })
+      notes.push({ kind: 'error', text: t('gr.noteUnavailable', { err: tBackend(status, 'error') }) })
     }
     notesEl.hidden = notes.length === 0
     if (notes.length > 0) {
@@ -199,11 +250,7 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
 
     // 1. Python component
     setBadge($('#gr-py-badge'), status.python?.ready, status.python?.envOverride, false)
-    $('#gr-py-detail').textContent = [
-      status.python?.detail || '',
-      status.python?.path ? `${t('gr.pathPrefix')}: ${status.python.path}` : '',
-      sourceLabel(status.python) ? `${t('gr.srcPrefix')}: ${sourceLabel(status.python)}` : '',
-    ].filter(Boolean).join(' · ')
+    renderCompMeta($('#gr-py-detail'), status.python)
 
     const sysSelect = $('#gr-sys-python')
     const sysBtn = $('#gr-py-system')
@@ -229,11 +276,7 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
 
     // 2. Brush component
     setBadge($('#gr-brush-badge'), status.brush?.ready, status.brush?.envOverride, false)
-    $('#gr-brush-detail').textContent = [
-      status.brush?.detail || '',
-      status.brush?.path ? `${t('gr.pathPrefix')}: ${status.brush.path}` : '',
-      sourceLabel(status.brush) ? `${t('gr.srcPrefix')}: ${sourceLabel(status.brush)}` : '',
-    ].filter(Boolean).join(' · ')
+    renderCompMeta($('#gr-brush-detail'), status.brush)
     $('#gr-brush-download').disabled = busy || !status.brush?.downloadUrl
     $('#gr-brush-import').disabled = busy
     $('#gr-brush-pick').disabled = busy
@@ -241,24 +284,15 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
     // 3. COLMAP CUDA component
     setBadge($('#gr-colmap-badge'), status.colmap?.ready, status.colmap?.envOverride, true)
     const orbitNote = status.orbit?.ready ? t('gr.orbitReady') : t('gr.orbitMissing')
-    $('#gr-colmap-detail').textContent = [
-      status.colmap?.detail || '',
-      status.colmap?.path ? `${t('gr.pathPrefix')}: ${status.colmap.path}` : '',
-      sourceLabel(status.colmap) ? `${t('gr.srcPrefix')}: ${sourceLabel(status.colmap)}` : '',
-      orbitNote,
-    ].filter(Boolean).join(' · ')
-    $('#gr-colmap-download').hidden = !win
+    renderCompMeta($('#gr-colmap-detail'), status.colmap, [orbitNote])
+    $('#gr-colmap-download').hidden = !status.colmap?.downloadUrl
     $('#gr-colmap-download').disabled = busy || !status.colmap?.downloadUrl
     $('#gr-colmap-import').disabled = busy
     $('#gr-colmap-pick').disabled = busy
 
     // 4. OpenMVS v2.4.0 component (for Mesh 3D Tiles)
     setBadge($('#gr-openmvs-badge'), status.openmvs?.ready, status.openmvs?.envOverride, false)
-    $('#gr-openmvs-detail').textContent = [
-      status.openmvs?.detail || '',
-      status.openmvs?.path ? `${t('gr.dirPrefix')}: ${status.openmvs.path}` : '',
-      sourceLabel(status.openmvs) ? `${t('gr.srcPrefix')}: ${sourceLabel(status.openmvs)}` : '',
-    ].filter(Boolean).join(' · ')
+    renderCompMeta($('#gr-openmvs-detail'), status.openmvs, [], 'gr.dirPrefix')
     $('#gr-openmvs-download').disabled = busy || !status.openmvs?.downloadUrl
     $('#gr-openmvs-import').disabled = busy
     $('#gr-openmvs-pick').disabled = busy
@@ -266,24 +300,23 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
     // 5. texrecon component (BSD-3 multi-atlas texturer)
     setBadge($('#gr-texrecon-badge'), status.texrecon?.ready, status.texrecon?.envOverride, true)
     const polishNote = status.meshPolish?.ready ? t('gr.polishReady') : ''
-    $('#gr-texrecon-detail').textContent = [
-      status.texrecon?.detail || '',
-      status.texrecon?.path ? `${t('gr.pathPrefix')}: ${status.texrecon.path}` : '',
-      sourceLabel(status.texrecon) ? `${t('gr.srcPrefix')}: ${sourceLabel(status.texrecon)}` : '',
-      polishNote,
-    ].filter(Boolean).join(' · ')
+    renderCompMeta($('#gr-texrecon-detail'), status.texrecon, [polishNote])
     $('#gr-texrecon-import').disabled = busy
     $('#gr-texrecon-pick').disabled = busy
 
     // 6. CUDA PyTorch + gsplat component
-    setBadge($('#gr-cuda-badge'), status.cuda?.ready, status.cuda?.envOverride, true)
-    $('#gr-cuda-detail').textContent = [
-      status.cuda?.detail || '',
-      status.cuda?.path ? `Python: ${status.cuda.path}` : '',
-      sourceLabel(status.cuda) ? `${t('gr.srcPrefix')}: ${sourceLabel(status.cuda)}` : '',
-    ].filter(Boolean).join(' · ')
-    $('#gr-cuda-install').disabled = busy || !status.python?.ready
-    $('#gr-cuda-import').disabled = busy || !status.python?.ready
+    if (status.cuda?.notApplicable) {
+      const badge = $('#gr-cuda-badge')
+      if (badge) {
+        badge.textContent = t('gr.notApplicable')
+        badge.className = 'gr-badge optional'
+      }
+    } else {
+      setBadge($('#gr-cuda-badge'), status.cuda?.ready, status.cuda?.envOverride, true)
+    }
+    renderCompMeta($('#gr-cuda-detail'), status.cuda)
+    $('#gr-cuda-install').disabled = busy || !status.python?.ready || Boolean(status.cuda?.notApplicable)
+    $('#gr-cuda-import').disabled = busy || !status.python?.ready || Boolean(status.cuda?.notApplicable)
 
     // 7. Semantic interpretation component (zero-Python C++20 native engine + static aerial models)
     if ($('#gr-semantic-badge')) {
@@ -291,7 +324,7 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
       const isNativeSem = status.semantic?.source === 'native' || (status.semantic?.path || '').includes('jinggou-semantic')
       const modelsHint = status.semantic?.modelsDir ? `${t('gr.modelsPrefix')}: ${status.semantic.modelsDir}` : ''
       $('#gr-semantic-detail').textContent = [
-        status.semantic?.detail || t('gr.semDefaultDetail'),
+        tBackend(status.semantic, 'detail') || t('gr.semDefaultDetail'),
         modelsHint,
         status.semantic?.path ? `${isNativeSem ? t('gr.nativePrefix') : 'Python'}: ${status.semantic.path}` : '',
         status.semantic?.source === 'native' ? t('gr.srcNative') : status.semantic?.source === 'workspace' ? t('gr.srcWorkspace') : sourceLabel(status.semantic) ? `${t('gr.srcPrefix')}: ${sourceLabel(status.semantic)}` : '',
@@ -335,8 +368,8 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
         ? (task.totalBytes > 0 ? `${formatBytes(task.downloadedBytes)} / ${formatBytes(task.totalBytes)}` : formatBytes(task.downloadedBytes))
         : ''
       $('#gr-task-title').textContent = task.error
-        ? t('gr.taskFailed', { err: task.error })
-        : [task.message || t('gr.taskWorking'), bytesText, pct > 0 ? `${pct}%` : ''].filter(Boolean).join(' · ')
+        ? t('gr.taskFailed', { err: tBackend(task, 'error') })
+        : [tBackend(task, 'message') || t('gr.taskWorking'), bytesText, pct > 0 ? `${pct}%` : ''].filter(Boolean).join(' · ')
       $('#gr-task-title').className = task.error ? 'gr-task-title error' : task.done ? 'gr-task-title ok' : 'gr-task-title'
       const barWrap = $('#gr-task-bar-wrap')
       barWrap.hidden = !task.active
@@ -371,7 +404,7 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
       if (finishedNow || refreshMainConfig) {
         await onConfigUpdated()
         if (finishedNow && next.task?.done) {
-          notify(next.task.message || t('gr.notifyDone'))
+          notify(tBackend(next.task, 'message') || t('gr.notifyDone'))
         }
       }
     } catch (error) {
@@ -432,7 +465,7 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
 
   $('#gr-dir-pick').addEventListener('click', async () => {
     try {
-      const path = await pickOrPromptDirectory('选择照片建模组件存放目录（例如 D:\\jinggou-engines）', status?.runtimeDir || 'D:\\jinggou-engines')
+      const path = await pickOrPromptDirectory(t('gr.pick.runtimeDir'), status?.runtimeDir || examplePath('runtimeDir'))
       if (!path) return
       await saveRuntimeDir(path)
     } catch (error) { notify(error.message, true) }
@@ -455,7 +488,7 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
 
   $('#gr-bundle-import').addEventListener('click', async () => {
     try {
-      const path = await pickOrPromptFile('选择离线扩展压缩包（支持 .zip / .tar.gz）', ['zip', 'gz', 'tgz', 'xz'], 'D:\\jinggou-gaussian-runtime.zip')
+      const path = await pickOrPromptFile(t('gr.pick.bundleArchive'), ['zip', 'gz', 'tgz', 'xz'], examplePath('bundle'))
       if (!path) return
       await triggerInstall({ component: 'bundle', mode: 'import-archive', path })
     } catch (error) { notify(error.message, true) }
@@ -474,16 +507,16 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
 
   $('#gr-py-pick').addEventListener('click', async () => {
     try {
-      const path = await pickOrPromptFile('选择已有的 Python 可执行文件', ['exe'], 'C:\\Python312\\python.exe')
+      const path = await pickOrPromptFile(t('gr.pick.pythonExe'), exeExts(), examplePath('python'))
       if (!path) return
-      const installDeps = window.confirm('如果该 Python 缺少照片建模依赖（pycolmap / numpy / opencv 等），是否顺便自动安装？\n点「确定」自动补装，点「取消」仅关联路径。')
+      const installDeps = window.confirm(t('gr.confirm.pythonDeps'))
       await triggerInstall({ component: 'python', mode: 'use-existing', path, installDeps, pipIndexUrl: $('#gr-pip-mirror').value })
     } catch (error) { notify(error.message, true) }
   })
 
   $('#gr-py-import').addEventListener('click', async () => {
     try {
-      const path = await pickOrPromptFile('选择 Python 离线环境压缩包 (.zip / .tar.gz)', ['zip', 'gz', 'tgz'], 'D:\\python-venv.zip')
+      const path = await pickOrPromptFile(t('gr.pick.pythonArchive'), ['zip', 'gz', 'tgz'], examplePath('pythonArchive'))
       if (!path) return
       await triggerInstall({ component: 'python', mode: 'import-archive', path })
     } catch (error) { notify(error.message, true) }
@@ -495,7 +528,7 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
 
   $('#gr-brush-import').addEventListener('click', async () => {
     try {
-      const path = await pickOrPromptFile('选择 Brush 可执行文件或压缩包', ['exe', 'zip', 'gz', 'xz'], 'D:\\brush_app.exe')
+      const path = await pickOrPromptFile(t('gr.pick.brushFile'), [...exeExts(), 'zip', 'gz', 'xz'], examplePath('brush'))
       if (!path) return
       await triggerInstall({ component: 'brush', mode: 'import-file', path })
     } catch (error) { notify(error.message, true) }
@@ -503,7 +536,7 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
 
   $('#gr-brush-pick').addEventListener('click', async () => {
     try {
-      const path = await pickOrPromptFile('选择已有 Brush 可执行文件', ['exe'], 'C:\\Tools\\brush_app.exe')
+      const path = await pickOrPromptFile(t('gr.pick.brushExe'), exeExts(), examplePath('brush'))
       if (!path) return
       await triggerInstall({ component: 'brush', mode: 'use-existing', path })
     } catch (error) { notify(error.message, true) }
@@ -515,7 +548,7 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
 
   $('#gr-colmap-import').addEventListener('click', async () => {
     try {
-      const path = await pickOrPromptFile('选择 COLMAP CUDA 压缩包 (.zip)', ['zip'], 'D:\\colmap-x64-windows-cuda.zip')
+      const path = await pickOrPromptFile(t('gr.pick.colmapArchive'), ['zip'], examplePath('colmapArchive'))
       if (!path) return
       await triggerInstall({ component: 'colmap', mode: 'import-archive', path })
     } catch (error) { notify(error.message, true) }
@@ -523,7 +556,7 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
 
   $('#gr-colmap-pick').addEventListener('click', async () => {
     try {
-      const path = await pickOrPromptFile('选择已有 colmap.exe', ['exe'], 'C:\\Tools\\COLMAP\\bin\\colmap.exe')
+      const path = await pickOrPromptFile(t('gr.pick.colmapExe'), exeExts(), examplePath('colmapExe'))
       if (!path) return
       await triggerInstall({ component: 'colmap', mode: 'use-existing', path })
     } catch (error) { notify(error.message, true) }
@@ -535,7 +568,7 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
 
   $('#gr-openmvs-import').addEventListener('click', async () => {
     try {
-      const path = await pickOrPromptFile('选择 OpenMVS 离线压缩包 (.7z / .zip)', ['7z', 'zip'], 'D:\\OpenMVS_Windows_x64_CUDA.7z')
+      const path = await pickOrPromptFile(t('gr.pick.openmvsArchive'), ['7z', 'zip'], examplePath('openmvsArchive'))
       if (!path) return
       await triggerInstall({ component: 'openmvs', mode: 'import-archive', path })
     } catch (error) { notify(error.message, true) }
@@ -543,7 +576,7 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
 
   $('#gr-openmvs-pick').addEventListener('click', async () => {
     try {
-      const path = await pickOrPromptDirectory('选择已有 OpenMVS 目录（含 DensifyPointCloud / ReconstructMesh）', 'D:\\jinggou-engines\\openmvs')
+      const path = await pickOrPromptDirectory(t('gr.pick.openmvsDir'), examplePath('openmvsDir'))
       if (!path) return
       await triggerInstall({ component: 'openmvs', mode: 'use-existing', path })
     } catch (error) { notify(error.message, true) }
@@ -551,7 +584,7 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
 
   $('#gr-texrecon-import').addEventListener('click', async () => {
     try {
-      const path = await pickOrPromptFile('选择 texrecon 便携工具包 (.zip)', ['zip'], 'D:\\texrecon-win64-bundle.zip')
+      const path = await pickOrPromptFile(t('gr.pick.texreconArchive'), ['zip'], examplePath('texreconArchive'))
       if (!path) return
       await triggerInstall({ component: 'texrecon', mode: 'import-archive', path })
     } catch (error) { notify(error.message, true) }
@@ -559,7 +592,7 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
 
   $('#gr-texrecon-pick').addEventListener('click', async () => {
     try {
-      const path = await pickOrPromptFile('选择已有 texrecon.exe', ['exe'], 'D:\\jinggou-engines\\texrecon\\texrecon.exe')
+      const path = await pickOrPromptFile(t('gr.pick.texreconExe'), exeExts(), examplePath('texreconExe'))
       if (!path) return
       await triggerInstall({ component: 'texrecon', mode: 'use-existing', path })
     } catch (error) { notify(error.message, true) }
@@ -571,7 +604,7 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
 
   $('#gr-cuda-import').addEventListener('click', async () => {
     try {
-      const path = await pickOrPromptFile('选择 PyTorch / gsplat 离线包 (.whl 或包含 wheel 的 .zip)', ['whl', 'zip', 'gz', 'tgz'], 'D:\\cuda-wheels.zip')
+      const path = await pickOrPromptFile(t('gr.pick.cudaArchive'), ['whl', 'zip', 'gz', 'tgz'], examplePath('cudaWheels'))
       if (!path) return
       await triggerInstall({ component: 'cuda', mode: 'import-file', path, pipIndexUrl: $('#gr-pip-mirror').value })
     } catch (error) { notify(error.message, true) }
@@ -580,7 +613,7 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
   if ($('#gr-semantic-models-import')) {
     $('#gr-semantic-models-import').addEventListener('click', async () => {
       try {
-        const path = await pickOrPromptFile('选择三维智能解译静态模型包（支持 .zip / .tar.gz）', ['zip', 'gz', 'tgz'], 'D:\\jinggou-semantic-models.zip')
+        const path = await pickOrPromptFile(t('gr.pick.semModelsArchive'), ['zip', 'gz', 'tgz'], examplePath('semModelsArchive'))
         if (!path) return
         await triggerInstall({ component: 'semantic', mode: 'import-models-archive', path })
       } catch (error) { notify(error.message, true) }
@@ -590,7 +623,7 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
   if ($('#gr-semantic-models-pick')) {
     $('#gr-semantic-models-pick').addEventListener('click', async () => {
       try {
-        const path = await pickOrPromptDirectory('选择包含 models_manifest.json 的静态航拍模型目录', status?.semantic?.modelsDir || '.agent/semantic-models')
+        const path = await pickOrPromptDirectory(t('gr.pick.semModelsDir'), status?.semantic?.modelsDir || examplePath('semModelsDir'))
         if (!path) return
         await triggerInstall({ component: 'semantic', mode: 'use-models-dir', path })
       } catch (error) { notify(error.message, true) }
@@ -608,9 +641,9 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
   if ($('#gr-semantic-pick')) {
     $('#gr-semantic-pick').addEventListener('click', async () => {
       try {
-        const path = await pickOrPromptFile('选择已有语义分割 Python 解释器（含 PyTorch / transformers）', ['exe'], '.agent/venv-semantic/bin/python')
+        const path = await pickOrPromptFile(t('gr.pick.semPython'), exeExts(), examplePath('semPython'))
         if (!path) return
-        const installDeps = window.confirm('如果该 Python 缺少语义分割依赖（torch / transformers / opencv 等），是否自动安装？\n点「确定」自动安装，点「取消」仅关联路径。')
+        const installDeps = window.confirm(t('gr.confirm.semDeps'))
         await triggerInstall({ component: 'semantic', mode: 'use-existing', path, installDeps, pipIndexUrl: $('#gr-pip-mirror').value })
       } catch (error) { notify(error.message, true) }
     })

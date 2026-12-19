@@ -47,9 +47,15 @@ type Runtime struct {
 	python, brush, colmap string
 	mesh                  *meshRuntime
 	meshError             string
+	meshErrorKey          string
+	meshErrorArgs         MsgArgs
 	cudaError             string
+	cudaErrorKey          string
+	cudaErrorArgs         MsgArgs
 	openMVS               *openMVSRuntime
 	openMVSError          string
+	openMVSErrorKey       string
+	openMVSErrorArgs      MsgArgs
 }
 
 // Keep experimental targets, view replays and sampling overrides out of all
@@ -100,18 +106,28 @@ func DiscoverWithOptions(bin, dataDir string, explicit *RuntimeSettings) (Runtim
 	defer cancel()
 	check := "import numpy, plyfile, pyproj, scipy.spatial, PIL.Image, pycolmap; from pycolmap import FeatureExtractionOptions, UndistortCameraOptions"
 	if err := process.CommandContext(ctx, r.python, "-I", "-c", check).Run(); err != nil {
-		return Runtime{}, errors.New("请配置照片建模 Python 环境，可在下方使用本机 Python 安装依赖、下载便携版或导入离线包")
+		return Runtime{}, codedErr("be.discover.needPython", "请配置照片建模 Python 环境，可在下方使用本机 Python 安装依赖、下载便携版或导入离线包", nil, nil)
 	}
 	help, err := process.CommandContext(ctx, r.brush, "--help").Output()
 	if err != nil || !strings.Contains(string(help), "--growth-stop-iter") {
 		r.brush = ""
 	} else {
 		r.openMVS, r.openMVSError = discoverOpenMVS(ctx, bin, dataDir, cfg, r.python, string(help))
+		if r.openMVSError != "" {
+			r.openMVSErrorKey = "be.mvs.detail"
+			r.openMVSErrorArgs = MsgArgs{"detail": r.openMVSError}
+		}
 	}
 	r.mesh, r.meshError = discoverMesh(ctx, bin, dataDir, cfg)
+	if r.meshError != "" {
+		r.meshErrorKey, r.meshErrorArgs = meshErrorKeyFor(r.meshError)
+	}
 	r.colmap, r.cudaError = discoverCUDA(ctx, bin, dataDir, cfg, r.python)
+	if r.cudaError != "" {
+		r.cudaErrorKey, r.cudaErrorArgs = cudaErrorKeyFor(r.cudaError)
+	}
 	if r.mesh == nil && r.brush == "" && r.colmap == "" {
-		return r, errors.New(strings.TrimSpace(r.meshError + " " + r.cudaError + " 请在下方下载 OpenMVS（实景网格）或配置高斯建模引擎。"))
+		return r, codedErr("be.discover.noEngine", "{detail}", MsgArgs{"detail": strings.TrimSpace(r.meshError + " " + r.cudaError)}, nil)
 	}
 	return r, nil
 }

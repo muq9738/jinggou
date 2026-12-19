@@ -117,11 +117,11 @@ function requestRender() {
 function setError(error) {
   failed = true;
   ready = false;
-  errorMessage = String(error?.message || error || '未知错误');
+  errorMessage = String(error?.message || error || t('viewer.err.unknown'));
   $('#loading').hidden = true;
   $('#error').hidden = false;
   $('#error-message').textContent = errorMessage;
-  $('#load-state').textContent = '加载失败';
+  $('#load-state').textContent = t('viewer.state.failed');
   $('#fit').disabled = true;
 }
 
@@ -140,7 +140,7 @@ function closePreview() {
 
 function formatCount(value) {
   const number = value || 0;
-  if (number >= 10000) return `${(number / 10000).toFixed(number >= 1000000 ? 0 : 1)} 万`;
+  if (number >= 10000) return t('viewer.count.tenThousand', { value: (number / 10000).toFixed(number >= 1000000 ? 0 : 1), raw: number.toLocaleString() });
   return new Intl.NumberFormat('zh-CN').format(number);
 }
 
@@ -322,7 +322,7 @@ onPrefsChange(() => {
 });
 
 async function start() {
-  if (!jobId) { setError('预览地址缺少任务 ID，请从转换任务列表打开。'); return; }
+  if (!jobId) { setError(t('viewer.err.missingJobId')); return; }
   loadJobName();
   try {
     scene = new THREE.Scene();
@@ -384,7 +384,7 @@ async function start() {
       requestRender();
     });
     tiles.addEventListener('load-error', event => {
-      showNotice(`部分预览内容加载失败：${event.error?.message || event.error || '未知错误'}`);
+      showNotice(t('viewer.notice.partialPreview', { err: event.error?.message || event.error || t('viewer.err.unknown') }));
       requestRender();
     });
     tiles.addEventListener('tiles-load-end', requestRender);
@@ -426,7 +426,7 @@ $('#fullscreen').addEventListener('click', async () => {
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
     else await document.documentElement.requestFullscreen();
-  } catch { showNotice('当前窗口不支持全屏，可放大应用窗口查看'); }
+  } catch { showNotice(t('viewer.notice.noFullscreen')); }
 });
 document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => fit(button.dataset.view)));
 window.addEventListener('keydown', event => {

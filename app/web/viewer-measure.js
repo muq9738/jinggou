@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 /* global Cesium */
 
 // Photo-only Gaussian measurement.  A splat is a rendering primitive rather
@@ -187,7 +188,7 @@ export function installMeasure({
 
   function setSourceLabel() {
     const sourceLabel = document.querySelector('#measure-source');
-    if (sourceLabel) sourceLabel.textContent = useMvs ? '多视角稠密表面' : gaussian ? '纯照片重建' : '实景网格';
+    if (sourceLabel) sourceLabel.textContent = useMvs ? t('meas.src.mvs') : gaussian ? t('meas.src.gaussian') : t('meas.src.mesh');
   }
 
   function markerPosition(point, marker) {
@@ -225,14 +226,14 @@ export function installMeasure({
     if (!Number.isInteger(count) || count <= 0 || count > maxPoints) return null;
     const data = await fetch(measurementURL(name), { headers: authHeaders });
     if (!data.ok || Number(data.headers.get('Content-Length')) > count * 20) {
-      throw new Error('立体匹配数据不可用');
+      throw new Error(t('meas.err.stereoUnavailable'));
     }
     const points = new Float32Array(await data.arrayBuffer());
-    if (points.length !== count * 5) throw new Error('立体匹配点数量异常');
+    if (points.length !== count * 5) throw new Error(t('meas.err.stereoCount'));
     for (let i = 0; i < points.length; i += 5) {
       if (!finitePoint(points[i], points[i+1], points[i+2]) ||
           !Number.isInteger(points[i+3]) || points[i+3] < 2 || points[i+3] > maxPairs ||
-          !Number.isFinite(points[i+4]) || points[i+4] < 0) throw new Error('无效的立体匹配点');
+          !Number.isFinite(points[i+4]) || points[i+4] < 0) throw new Error(t('meas.err.stereoPoint'));
     }
     return points;
   }
@@ -241,15 +242,15 @@ export function installMeasure({
     const spec = tileset.asset.extras.mvsSurface;
     if (spec?.version !== 1 || !Number.isInteger(spec.count) ||
         spec.count <= 0 || spec.count > MAX_MVS_POINTS) {
-      throw new Error('稠密测量表面版本或数量异常');
+      throw new Error(t('meas.err.mvsHeader'));
     }
     const bytes = spec.count * MVS_STRIDE * 4;
     const response = await fetch(measurementURL('surface.bin'), { headers: authHeaders });
     if (!response.ok || Number(response.headers.get('Content-Length')) > bytes) {
-      throw new Error('稠密测量表面文件不可用');
+      throw new Error(t('meas.err.mvsMissing'));
     }
     const buffer = await response.arrayBuffer();
-    if (buffer.byteLength !== bytes) throw new Error('稠密测量表面长度异常');
+    if (buffer.byteLength !== bytes) throw new Error(t('meas.err.mvsLen'));
     const a = new Float32Array(buffer);
     if (!new Uint8Array(new Uint16Array([1]).buffer)[0]) {
       const view = new DataView(buffer);
@@ -261,7 +262,7 @@ export function installMeasure({
           !Number.isFinite(a[i+6]) || a[i+6] <= 0 ||
           !Number.isSafeInteger(a[i+7]) || a[i+7] < 3 ||
           !Number.isFinite(a[i+8]) || a[i+8] < 0) {
-        throw new Error('稠密测量表面包含无效记录');
+        throw new Error(t('meas.err.mvsRecord'));
       }
     }
     return { points: a, grid: buildPickGrid(a, MVS_STRIDE, null, 6) };
@@ -283,44 +284,44 @@ export function installMeasure({
         if (!response.ok) throw new Error(`measure.bin ${response.status}`);
         const length = Number(response.headers.get('Content-Length'));
         if (Number.isFinite(length) && length > MAX_MEASURE_POINTS * 12) {
-          throw new Error('测量点数量超过上限');
+          throw new Error(t('meas.err.ptsLimit'));
         }
         const buffer = await response.arrayBuffer();
         if (buffer.byteLength < 12 || buffer.byteLength % 12 !== 0) {
-          throw new Error('测量点文件格式无效');
+          throw new Error(t('meas.err.ptsFormat'));
         }
         const values = new Float32Array(buffer);
-        if (values.length > MAX_MEASURE_POINTS * 3) throw new Error('测量点数量超过上限');
+        if (values.length > MAX_MEASURE_POINTS * 3) throw new Error(t('meas.err.ptsLimit'));
         for (let i = 0; i < values.length; i += 3) {
           if (!finitePoint(values[i], values[i + 1], values[i + 2])) {
-            throw new Error('测量点包含无效坐标');
+            throw new Error(t('meas.err.ptsCoord'));
           }
         }
         const extras = tileset.asset?.extras;
         try {
           stereoPoints = await stereoFile('stereo.bin', extras?.stereoPoints);
         } catch {
-          notify('立体匹配数据不可用，已切换到照片特征点');
+          notify(t('meas.notice.stereoFallback'));
         }
         if (stereoPoints && !destroyed) {
           try {
             detailPoints = await stereoFile('stereo-detail.bin', extras?.detailPoints);
           } catch {
-            notify('高分辨率深度不可用，仍可使用基础立体匹配');
+            notify(t('meas.notice.hiResFallback'));
           }
         }
         if (extras?.widePoints && !destroyed) {
           try {
             widePoints = await stereoFile('stereo-wide.bin', extras.widePoints, 1450000, 17);
           } catch {
-            notify(stereoPoints ? '宽视野深度不可用，仍可使用基础立体匹配' : '宽视野深度不可用，已切换到照片特征点');
+            notify(stereoPoints ? t('meas.notice.wideFallbackBase') : t('meas.notice.wideFallbackPts'));
           }
         }
         if (widePoints && extras?.depthMaps && !destroyed) {
           try {
             depthMaps = await loadDepthMaps(extras.depthMaps);
           } catch {
-            notify('多视角深度图不可用，仍可使用立体匹配');
+            notify(t('meas.notice.mvDepthFallback'));
           }
         }
         if (destroyed) return false;
@@ -328,7 +329,7 @@ export function installMeasure({
         return true;
       } catch (error) {
         if (destroyed) return false;
-        setStatus(useMvs ? '稠密测量表面加载失败，无法测量' : '当前高斯模型没有可用的照片测量点');
+        setStatus(useMvs ? t('meas.err.mvsLoadFail') : t('meas.err.noPhotoPts'));
         notify(String(error?.message || error));
         return false;
       } finally {
@@ -351,7 +352,7 @@ export function installMeasure({
 
   function pickMesh(position) {
     if (!scene.pickPositionSupported) {
-      setStatus('当前设备不支持模型深度测量');
+      setStatus(t('meas.err.unsupported'));
       return null;
     }
     try {
@@ -1043,8 +1044,8 @@ export function installMeasure({
     diagnostic.contour = {coarse, fine, support, check};
     diagnostic.initialDepth = front.depth;
     diagnostic.fit = far;
-    diagnostic.method = '双尺度轮廓外侧';
-    diagnostic.confidence = '轮廓附近，建议换角度复核';
+    diagnostic.method = t('meas.m.dualOuter');
+    diagnostic.confidence = t('meas.c.edgeCheck');
     return far.depth;
   }
 
@@ -1090,8 +1091,8 @@ export function installMeasure({
     const good = p => p.count >= 12 && p.nearest < .55 * radius && Math.abs(p.median - z) < .16;
     if (!good(coarse) || !good(fine) || Math.abs(coarse.median - fine.median) > .12) return null;
     diagnostic.support = {sparse, coarse, fine};
-    diagnostic.method = useTrack ? '双尺度支持的局部平面' : '双尺度支持的可见层';
-    diagnostic.confidence = '局部深度，建议换角度复核';
+    diagnostic.method = useTrack ? t('meas.m.dualPlane') : t('meas.m.dualVis');
+    diagnostic.confidence = t('meas.c.localCheck');
     diagnostic.firstReason = diagnostic.reason;
     delete diagnostic.reason;
     return z;
@@ -1145,7 +1146,7 @@ export function installMeasure({
       const open = (!limit || limit > z - .40) && !competing;
       if (interior && open && behind && (diagnostic.occluded ||
           surface && surface.depth > z - .25 || diagnostic.ambiguous)) {
-        return {depth: z, plane, method: '多视图立面'};
+        return {depth: z, plane, method: t('meas.m.mvFacade')};
       }
       if (support === 2 && !depth && !surface && diagnostic.occluded && !competing &&
           margin > 2 && vMargin > 2 && stereoPoints && detailPoints &&
@@ -1155,7 +1156,7 @@ export function installMeasure({
         const inside = p => p.count >= 8 && p.nearest < step && Math.abs(p.median-z) < step;
         if (inside(fine) && inside(coarse)) {
           diagnostic.support = {fine, coarse};
-          return {depth: z, plane, method: '双尺度立面'};
+          return {depth: z, plane, method: t('meas.m.dualFacade')};
         }
       }
       // Do not move an independent, well-centred stereo fit to a facade
@@ -1163,13 +1164,13 @@ export function installMeasure({
       if (!depth && surface && !competing && (near && surface.count >= 8 ||
           support === 3 && Math.abs(limit - z) < 1 && surface.weight < .8 &&
           diagnostic.layers?.some(h => Math.abs(h.depth - z) < .25 && h.opacity > .75))) {
-        return {depth: z, plane, method: '可见立面'};
+        return {depth: z, plane, method: t('meas.m.visFacade')};
       }
       if (depth && surface && !competing && support >= 2 &&
           Math.abs(z - depth) < 1 && Math.abs(z - depth) > .19 &&
           ((near && (!fit || fit.bias > .35) && surface.count >= 12) ||
            (interior && !fit && diagnostic.frontFootprint?.gap > Math.PI))) {
-        return {depth: z, plane, method: '立面交点'};
+        return {depth: z, plane, method: t('meas.m.facadeHit')};
       }
     }
     // Identify optical leakage past a wall end. A second surface has
@@ -1187,14 +1188,14 @@ export function installMeasure({
           // can disambiguate a much smaller, displaced boundary cluster.
           if (back && (diagnostic.frontFootprint?.bias > .20 ||
               back.n >= 3 * fit.n && back.bias * 3 < fit.bias)) {
-            return {depth: back.depth, plane, fit: back, method: '立面轮廓外侧'};
+            return {depth: back.depth, plane, fit: back, method: t('meas.m.facadeOuter')};
           }
         }
         if (margin >= -2 && Math.abs(z - surface.depth) < 1.5 * step &&
             depth > surface.depth + .35 && depth < surface.depth + 1.1 &&
             surface.count >= 12 && surface.deviation < .085 &&
             diagnostic.frontFootprint?.count >= 8 && diagnostic.frontFootprint.gap < .7 * Math.PI) {
-          return {depth: surface.depth, plane, method: '光学前层与立面一致'};
+          return {depth: surface.depth, plane, method: t('meas.m.optFacade')};
         }
       }
     }
@@ -1422,9 +1423,9 @@ export function installMeasure({
       diagnostic.reason = message;
       return null;
     };
-    if (!metersEnabled || !mvsSurface) return reject('稠密测量表面不可用');
+    if (!metersEnabled || !mvsSurface) return reject(t('meas.r.mvsUnavail'));
     const ray = rayInModel(position);
-    if (!ray) return reject('无法确定测量方向');
+    if (!ray) return reject(t('meas.r.noRay'));
     const {origin:o, direction:d} = ray;
     const {points:a, grid} = mvsSurface;
     const fovy = scene.camera.frustum?.fovy;
@@ -1457,7 +1458,7 @@ export function installMeasure({
       near.push(hit);
       if (direct) directHits.push(hit);
     });
-    if (near.length >= maxNear) return reject('射线附近存在过多重叠表面，无法测量');
+    if (near.length >= maxNear) return reject(t('meas.r.tooMany'));
     // Fit the measured front sheet at the exact ray. Depth dispersion on a
     // sloped roof is not itself evidence of two distinct surfaces.
     const interpolate = !directHits.length;
@@ -1468,7 +1469,7 @@ export function installMeasure({
         if (h.depth > 0 && h.dist2 + (h.depth-h.t)**2 <= (2*h.r)**2) directHits.push(h);
       }
     }
-    if (!directHits.length) return reject('此处没有稠密表面覆盖，请选择轮廓内侧');
+    if (!directHits.length) return reject(t('meas.r.noDense'));
     directHits.sort((a,b) => a.depth-b.depth || a.i-b.i);
     const first = directHits[0];
     const reliable = h => Math.abs(h.cosine) >= .2 && h.rms <= .15 && h.r <= patchLimit;
@@ -1490,13 +1491,13 @@ export function installMeasure({
       const noise = spread(h) + spread(prev);
       if (gap > noise) {
         if (gap < .2 && directHits.length - i >= 2 && gap > 2 * noise) {
-          return reject('此处有相互冲突的深度，请选择同一表面内部');
+          return reject(t('meas.r.conflict'));
         }
         break;
       }
       sheet.push(h);
     }
-    if (!sheet.some(reliable)) return reject('近处表面的角度或精度不足，请换角度取点');
+    if (!sheet.some(reliable)) return reject(t('meas.r.weakAngle'));
     const weight = h => reliable(h) ? Math.abs(h.cosine) * Math.sqrt(h.views) /
       ((.01 + h.rms) * (1 + h.dist2 / (h.r*h.r))) : 0;
     let balance = sheet.reduce((s,h) => s + weight(h), 0) * .5;
@@ -1525,16 +1526,16 @@ export function installMeasure({
       if (h.dist2 > 1e-12) patch.push(project(h));
     }
     if (foreground >= 2) {
-      return reject('射线靠近前景轮廓，无法排除遮挡，请换角度取点');
+      return reject(t('meas.r.nearEdge'));
     }
     if (obstruction.length >= 3 && angularGap(obstruction) <= Math.PI) {
-      return reject('前景表面存在缺口，无法排除遮挡，请换角度取点');
+      return reject(t('meas.r.fgGap'));
     }
     // Check the extent of the measured support around the ray.
     const surrounds = hits => hits.length >= 4 && angularGap(hits) < Math.PI;
     const fit = solveSurface(patch, front.depth, radius, true, {vertical:true, maxSlope:6});
     if (!fit || !surrounds(solid)) {
-      return reject('近处表面缺少环绕取点的多视角支持，请选择轮廓内侧');
+      return reject(t('meas.r.noRing'));
     }
     // A single sample near the silhouette can have many supporting cameras
     // and still represent only one side of the pixel.
@@ -1543,7 +1544,7 @@ export function installMeasure({
     if (second || interpolate) {
       for (const [du,dv] of [[margin,0],[-margin,0],[0,margin],[0,-margin]]) {
         if (angularGap(solid.map(h => ({u:h.u+du, v:h.v+dv}))) >= Math.PI) {
-          return reject('前景轮廓穿过测量像素，无法排除遮挡');
+          return reject(t('meas.r.fgCross'));
         }
       }
     }
@@ -1555,10 +1556,10 @@ export function installMeasure({
     // by the depth spread the angle alone produces.
     if (Math.abs(depth-front.depth) > Math.min(.15,radius) ||
         fit.rms > Math.max(.055 * normalScale, .075)) {
-      return reject('近处测量表面过厚，请换角度取点');
+      return reject(t('meas.r.thick'));
     }
-    diagnostic.method = '多视角稠密表面';
-    diagnostic.confidence = `${views} 个视角`;
+    diagnostic.method = t('meas.m.mvDense');
+    diagnostic.confidence = t('meas.c.views', { views });
     diagnostic.fit = {depth, views, rms, count:sheet.length, neighbours:fit.count, interpolated:interpolate, planeRms:fit.rms};
     return C.Matrix4.multiplyByPoint(modelFrame(), new C.Cartesian3(
       o.x + depth*d.x, o.y + depth*d.y, o.z + depth*d.z,
@@ -1583,8 +1584,8 @@ export function installMeasure({
     diagnostic.initialFit = diagnostic.fit;
     diagnostic.visibility = visibility;
     diagnostic.fit = visibility.plane;
-    diagnostic.method = '多视角可见面';
-    diagnostic.confidence = '存在竞争表面，建议换角度复核';
+    diagnostic.method = t('meas.m.mvVis');
+    diagnostic.confidence = t('meas.c.competing');
     return C.Cartesian3.add(ray.worldRay.origin,
       C.Cartesian3.multiplyByScalar(ray.worldRay.direction, visibility.depth, new C.Cartesian3()),
       new C.Cartesian3());
@@ -1610,7 +1611,7 @@ export function installMeasure({
     else delete diagnostic.fit;
     diagnostic.panel = selection.plane;
     diagnostic.method = selection.method;
-    diagnostic.confidence = '立面或轮廓，建议换角度复核';
+    diagnostic.confidence = t('meas.c.facadeCheck');
     return C.Cartesian3.add(ray.origin,
       C.Cartesian3.multiplyByScalar(ray.direction, selection.depth, new C.Cartesian3()),
       new C.Cartesian3());
@@ -1665,8 +1666,8 @@ export function installMeasure({
     diagnostic.initialFit = diagnostic.fit;
     delete diagnostic.fit;
     diagnostic.support = {coarse,fine};
-    diagnostic.method = '双尺度前层';
-    diagnostic.confidence = '遮挡附近，建议换角度复核';
+    diagnostic.method = t('meas.m.dualFront');
+    diagnostic.confidence = t('meas.c.occCheck');
     return z0;
   }
 
@@ -1791,8 +1792,8 @@ export function installMeasure({
       diagnostic.firstReason ||= diagnostic.reason;
       delete diagnostic.reason;
       diagnostic.fit = front;
-      diagnostic.method = '宽视野可见层';
-      diagnostic.confidence = '轮廓附近，建议换角度复核';
+      diagnostic.method = t('meas.m.wideVis');
+      diagnostic.confidence = t('meas.c.edgeCheck');
       return C.Cartesian3.add(ray.worldRay.origin,
         C.Cartesian3.multiplyByScalar(ray.worldRay.direction, front.depth, new C.Cartesian3()),
         new C.Cartesian3());
@@ -1819,8 +1820,8 @@ export function installMeasure({
         other.fit.scatter > .15 || other.silhouette) return null;
     const firstReason = diagnostic.reason;
     for (const key of Object.keys(diagnostic)) delete diagnostic[key];
-    Object.assign(diagnostic, other, {firstReason, method: '精细立体匹配',
-      confidence: '精细深度，建议换角度复核'});
+    Object.assign(diagnostic, other, {firstReason, method: t('meas.m.fineStereo'),
+      confidence: t('meas.c.fineCheck')});
     return detail;
   }
 
@@ -1859,18 +1860,18 @@ export function installMeasure({
 
     const stereo = stereoSurface(localRay, right, up, pixelsPerRadian, surface, diagnostic, samples);
     if (diagnostic.hiddenForeground) {
-      diagnostic.reason = '立体前景与高斯孔洞冲突';
+      diagnostic.reason = t('meas.r.holeConflict');
       return null;
     }
     if (diagnostic.edge) {
-      diagnostic.reason = '轮廓支撑偏向一侧，远处另有表面';
+      diagnostic.reason = t('meas.r.sideBias');
       return null;
     }
     if (stereo && diagnostic.foreground && !diagnostic.shortGap &&
         diagnostic.foreground.depth < stereo.depth - .85) {
       const front = diagnostic.foreground;
-      diagnostic.method = '紧凑高斯前层';
-      diagnostic.confidence = '前层轮廓';
+      diagnostic.method = t('meas.m.compactFront');
+      diagnostic.confidence = t('meas.c.frontEdge');
       return C.Cartesian3.add(localRay.worldRay.origin,
         C.Cartesian3.multiplyByScalar(localRay.worldRay.direction, front.depth, new C.Cartesian3()),
         new C.Cartesian3());
@@ -1902,8 +1903,8 @@ export function installMeasure({
         if (tracked && tracked.count >= 24 && tracked.rms < .10 &&
             Math.abs(tracked.intercept - surface.depth) < .35) {
           diagnostic.track = tracked;
-          diagnostic.method = '轨迹支持的高斯前层';
-          diagnostic.confidence = '前层轮廓，建议换角度复核';
+          diagnostic.method = t('meas.m.trackFront');
+          diagnostic.confidence = t('meas.c.frontCheck');
           return C.Cartesian3.add(localRay.worldRay.origin,
             C.Cartesian3.multiplyByScalar(localRay.worldRay.direction, surface.depth, new C.Cartesian3()),
             new C.Cartesian3());
@@ -1911,11 +1912,11 @@ export function installMeasure({
       }
     }
     if (stereo && (!Number.isFinite(stereo.depth) || stereo.depth <= 0)) {
-      diagnostic.reason = '立体交点在相机后方或无效';
+      diagnostic.reason = t('meas.r.behindCam');
       return null;
     }
     if (stereo) {
-      diagnostic.method = stereo.grazing ? '双尺度斜面' : '立体匹配';
+      diagnostic.method = stereo.grazing ? t('meas.m.dualSlope') : t('meas.m.stereo');
       diagnostic.fit = stereo;
       // A depth discontinuity is informative even if the chosen plane
       // itself is well supported. Mark these picks for a second view.
@@ -1923,15 +1924,15 @@ export function installMeasure({
         stereo.grazing || diagnostic.occluded || diagnostic.ambiguous ||
         (stereo.distant > 0 && stereo.background > .85) ||
         (stereo.strong && !stereo.visible && stereo.opacity < .70);
-      diagnostic.confidence = boundary ? '多视图边界，建议换角度复核' :
-        stereo.median ? '局部深度中值，建议换角度复核' :
-        stereo.strong ? '多视图强' : '多视图';
+      diagnostic.confidence = boundary ? t('meas.c.mvEdge') :
+        stereo.median ? t('meas.c.medCheck') :
+        stereo.strong ? t('meas.c.mvStrong') : t('meas.c.mv');
       return C.Cartesian3.add(localRay.worldRay.origin,
         C.Cartesian3.multiplyByScalar(localRay.worldRay.direction, stereo.depth, new C.Cartesian3()),
         new C.Cartesian3());
     }
     if (surface === null) {
-      diagnostic.reason = diagnostic.occluded ? '前景遮挡' : '没有连续可见层';
+      diagnostic.reason = diagnostic.occluded ? t('meas.r.fgOcc') : t('meas.r.noLayer');
       return null;
     }
     const grid = indexFor('tracks', points, 3);
@@ -1950,7 +1951,7 @@ export function installMeasure({
       if (r2 <= radius * radius) hits.push({ i, u, v, depth, r2 });
     });
     if (!hits.length && !surface) {
-      diagnostic.reason = '此处照片支持不足，射线附近无照片点';
+      diagnostic.reason = t('meas.r.noPhoto');
       return null;
     }
     diagnostic.hits = hits.length;
@@ -1996,7 +1997,7 @@ export function installMeasure({
           if (best && nearest.depth - best.fit.intercept > 2 * layerRadius) {
             if ((best.centerCount === 0 && nearest.r2 < (.22 * layerRadius) ** 2) ||
                 (best.centerCount < 5 && centerCount > best.centerCount * 5)) {
-              diagnostic.reason = '竞争深度层';
+              diagnostic.reason = t('meas.r.competing');
               return null;
             }
           } else if (!best && fit) {
@@ -2006,7 +2007,7 @@ export function installMeasure({
             // sparse tracks on it fail the sloped plane fit.
             if (surface && surface.weight >= 1.15 && surface.deviation < .085 &&
                 surface.count >= 9 && Math.abs(surface.depth - nearest.depth) < .20) break;
-            diagnostic.reason = '近层点无法拟合连续表面';
+            diagnostic.reason = t('meas.r.noFit');
             return null;
           }
         }
@@ -2038,26 +2039,26 @@ export function installMeasure({
                 Math.abs(peak.depth - surface.depth) < .17 &&
                 hits.some(h => h.r2 < .26 ** 2 && Math.abs(h.depth - peak.depth) < .22)) {
               diagnostic.peak = peak;
-              diagnostic.method = '紧凑可见峰';
-              diagnostic.confidence = '细薄轮廓，建议换角度复核';
+              diagnostic.method = t('meas.m.compactPeak');
+              diagnostic.confidence = t('meas.c.thinCheck');
               return C.Cartesian3.add(localRay.worldRay.origin,
                 C.Cartesian3.multiplyByScalar(localRay.worldRay.direction, peak.depth, new C.Cartesian3()),
                 new C.Cartesian3());
             }
           }
-          diagnostic.reason = diagnostic.ambiguous ? '半透明前景与背景竞争' : best ? '可见层与拟合面冲突' : '前层支撑不足';
+          diagnostic.reason = diagnostic.ambiguous ? t('meas.r.ambig') : best ? t('meas.r.layerConflict') : t('meas.r.frontWeak');
           return null;
         }
-        diagnostic.method = '高斯可见层';
+        diagnostic.method = t('meas.m.gsVis');
         depth = surface.depth;
       }
     }
     if (!Number.isFinite(depth) || depth <= 0) {
-      diagnostic.reason = '没有可靠的局部拟合面';
+      diagnostic.reason = t('meas.r.noPlane');
       return null;
     }
-    diagnostic.method ||= '局部平面';
-    diagnostic.confidence = '局部支持';
+    diagnostic.method ||= t('meas.m.localPlane');
+    diagnostic.confidence = t('meas.c.local');
     const localPoint = C.Cartesian3.add(
       localRay.origin,
       C.Cartesian3.multiplyByScalar(localRay.direction, depth, new C.Cartesian3()),
@@ -2075,18 +2076,18 @@ export function installMeasure({
     line.setAttribute('hidden', '');
     value.textContent = '—';
     delete value.dataset.meters;
-    setStatus(active ? '点击模型上的第一个点' : '点击“测量”后选择两个点');
+    setStatus(active ? t('meas.ui.pickFirst') : t('meas.ui.idle'));
     requestRender();
   }
 
   async function activatePhoto() {
     const current = ++generation;
     loading = true;
-    setStatus(useMvs ? '正在加载稠密测量表面…' : '正在加载照片测量点…');
+    setStatus(useMvs ? t('meas.ui.loadingMvs') : t('meas.ui.loadingPts'));
     const ok = await ensureGaussianPoints();
     if (current !== generation || destroyed) return;
     loading = false;
-    if (ok) setStatus('点击模型上的第一个点');
+    if (ok) setStatus(t('meas.ui.pickFirst'));
   }
 
   function toggle() {
@@ -2106,29 +2107,29 @@ export function installMeasure({
   function onClick(event) {
     if (!active || !ready || destroyed || loading) return;
     if (!gaussian && !tileset.tilesLoaded) {
-      setStatus('正在加载精细网格，请稍后取点');
+      setStatus(t('meas.ui.loadingMesh'));
       return;
     }
     if (gaussian && !(useMvs ? mvsSurface : gaussianPoints)) return;
     const diagnostic = {};
     const point = gaussian ? pickGaussian(event.position, diagnostic) : pickMesh(event.position);
     if (!point) {
-      setStatus(gaussian ? (diagnostic.reason || '此处照片支持不足，请点击轮廓内侧或稍大区域') : '请点击已加载的模型表面');
+      setStatus(gaussian ? (diagnostic.reason || t('meas.ui.pickInner')) : t('meas.ui.pickLoaded'));
       return;
     }
     if (selected.length === 2) clearSelection();
     selected.push(point);
-    if (gaussian) supportLabels.push(diagnostic.confidence || '局部支持');
+    if (gaussian) supportLabels.push(diagnostic.confidence || t('meas.c.local'));
     updateOverlay();
     if (selected.length === 1) {
-      setStatus('已选第 1 点，再点击第二个点');
+      setStatus(t('meas.ui.pickSecond'));
     } else {
       const distance = C.Cartesian3.distance(selected[0], selected[1]);
       value.dataset.meters = String(distance);
       value.textContent = formatDistance(distance);
       setStatus(gaussian && (useMvs || stereoPoints)
-        ? `测量完成 · 两端支持：${supportLabels.join(' / ')}`
-        : '测量完成，可拖动模型查看两点位置');
+        ? t('meas.ui.doneSupport', { labels: supportLabels.join(' / ') })
+        : t('meas.ui.done'));
     }
     requestRender();
   }
@@ -2144,7 +2145,7 @@ export function installMeasure({
   secondMarker.hidden = true;
   line.setAttribute('hidden', '');
   setSourceLabel();
-  setStatus(metersEnabled ? '点击“测量”后选择两个点' : '模型未携带地理尺度，无法以米计');
+  setStatus(metersEnabled ? t('meas.ui.idle') : t('meas.ui.noScale'));
   handler.setInputAction(onClick, C.ScreenSpaceEventType.LEFT_CLICK);
   reset.addEventListener('click', clearSelection);
   scene.postRender.addEventListener(onPostRender);
@@ -2152,7 +2153,7 @@ export function installMeasure({
     setReady(valueReady) {
       ready = Boolean(valueReady);
       button.disabled = !ready || !metersEnabled;
-      if (!metersEnabled) setStatus('模型未携带地理尺度，无法以米计');
+      if (!metersEnabled) setStatus(t('meas.ui.noScale'));
     },
     destroy() {
       grids.clear();

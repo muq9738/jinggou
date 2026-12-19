@@ -54,7 +54,10 @@ func colmapHasCUDA(ctx context.Context, exe string) bool {
 		return false
 	}
 	out := string(help)
-	return strings.Contains(out, "PatchMatchStereo.geom_consistency") && !strings.Contains(out, "without CUDA")
+	lower := strings.ToLower(out)
+	return strings.Contains(out, "PatchMatchStereo.geom_consistency") &&
+		!strings.Contains(lower, "without cuda") &&
+		!strings.Contains(lower, "without gpu")
 }
 
 // Probe the runtime without compiling kernels or allocating GPU memory during
