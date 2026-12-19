@@ -9,6 +9,22 @@ export function resolveViewFromHash(hash) {
   }
 }
 
+// Resolve Codex 5-tab workspace navigation from URL hash while preserving
+// backward compatibility with legacy #mesh / #gaussian / #settings links.
+export function resolveWorkspaceRoute(hash) {
+  switch (String(hash || '').trim()) {
+    case '#viewport': return { tab: 'viewport', pipeline: 'conversions' }
+    case '#runs': return { tab: 'runs', pipeline: 'conversions' }
+    case '#runtime': return { tab: 'runtime', pipeline: 'conversions' }
+    case '#settings': return { tab: 'settings', pipeline: 'conversions' }
+    case '#mesh': return { tab: 'studio', pipeline: 'mesh' }
+    case '#gaussian': return { tab: 'studio', pipeline: 'gaussian' }
+    case '#video-frames': return { tab: 'studio', pipeline: 'video-frames' }
+    case '#photo-params': return { tab: 'studio', pipeline: 'photo-params' }
+    default: return { tab: 'studio', pipeline: 'conversions' }
+  }
+}
+
 export function isGaussianQueueJob(job) {
   return job?.spec?.type === 'gaussian'
 }

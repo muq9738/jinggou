@@ -1,5 +1,6 @@
-// JingGou Studio workbench logic: spatial nav, Bento quick-launch, drag-drop intake,
-// trilingual i18n, theme switcher, job table stream, semantic studio triggers & settings.
+// JingGou Studio · Codex-style 3-pane split command center controller.
+// Unifies inline 5-pipeline Studio composer, embedded 3D Viewport, Runs queue,
+// Engines manager, Settings, live thread sidebar, and collapsible Inspector pane.
 
 import {
   initI18n,
@@ -16,7 +17,7 @@ import { setupCertificateSettings } from './certificate-settings.js'
 import { setupGaussianRuntime } from './gaussian-runtime.js'
 import { setupVideoImport } from './video-import.js'
 import {
-  resolveViewFromHash,
+  resolveWorkspaceRoute,
   isGaussianQueueJob,
   isSemanticJob,
   isMeshJob,
@@ -31,25 +32,35 @@ import {
 const token = new URLSearchParams(location.search).get('token') || sessionStorage.getItem('token') || ''
 if (token) sessionStorage.setItem('token', token)
 
+const initialRoute = resolveWorkspaceRoute(location.hash)
+
 const state = {
   config: null,
-  view: resolveViewFromHash(location.hash),
-  jobs: [],
+  wsTab: initialRoute.tab,
+  pipeline: initialRoute.pipeline,
+  threadFilter: 'tasks',
+  runsFilter: 'tasks',
+  inspTab: 'overview',
+  sidebarCollapsed: false,
+  inspectorOpen: false,
+  allJobs: [],
   search: '',
   pending: new Set(),
   selected: null,
-  detailView: 'job',
+  viewportJobId: null,
+  viewportImmersive: false,
+  previousTabBeforeViewport: 'studio',
   source: null,
   fallbackTimer: null,
   lines: [],
   sequence: 0,
   level: 'all',
-  expanded: false,
   logPinned: true,
   logScrollTop: 0,
 }
 
 const $ = selector => document.querySelector(selector)
+const $$ = selector => [...document.querySelectorAll(selector)]
 
 function withToken(url) {
   if (!token) return url
@@ -81,41 +92,39 @@ async function api(path, options = {}) {
   return payload
 }
 
-// Initialize trilingual i18n and adaptive Dark/Light/System theme immediately
+// Initialize trilingual i18n and Dark/Light/System theme immediately.
 initI18n()
 
 function syncPrefButtons() {
   const themePref = getTheme()
   const lang = getLang()
-  for (const btn of document.querySelectorAll('[data-theme-choice]')) {
+  for (const btn of $$('[data-theme-choice]')) {
     const active = btn.dataset.themeChoice === themePref
     btn.classList.toggle('active', active)
     btn.setAttribute('aria-pressed', String(active))
   }
-  for (const btn of document.querySelectorAll('[data-lang-choice]')) {
+  for (const btn of $$('[data-lang-choice]')) {
     const active = btn.dataset.langChoice === lang
     btn.classList.toggle('active', active)
     btn.setAttribute('aria-pressed', String(active))
   }
 }
-
 syncPrefButtons()
 
-for (const btn of document.querySelectorAll('[data-theme-choice]')) {
+for (const btn of $$('[data-theme-choice]')) {
   btn.addEventListener('click', () => {
     setTheme(btn.dataset.themeChoice)
     syncPrefButtons()
   })
 }
-
-for (const btn of document.querySelectorAll('[data-lang-choice]')) {
+for (const btn of $$('[data-lang-choice]')) {
   btn.addEventListener('click', () => {
     setLang(btn.dataset.langChoice)
     syncPrefButtons()
   })
 }
 
-// ---------- Translations for dynamic statuses & formats ----------
+// ---------- Translations & Job Helpers ----------
 
 const stateLabel = value => t(`state.${value}`)
 
@@ -144,19 +153,13 @@ function percent(job) {
 const isVideo = job => job.spec?.type === 'video-frames'
 const isPhoto = job => job.spec?.type === 'photo-params'
 const isGaussian = isGaussianQueueJob
+const isActiveJob = job => ['queued', 'running', 'pausing', 'paused'].includes(job.state)
+const isPreviewable3D = job => (!job.spec?.type || (isGaussian(job) && !isSemanticJob(job))) && job.state === 'succeeded'
 const hasLightPreview = job => (!isGaussian(job) && job.spec?.preview) || job.report?.preview?.status === 'complete'
 const queueOf = queueOfJob
 const jobPath = job => `/api/${queueOf(job)}/jobs/${encodeURIComponent(job.id)}`
 const jobKind = job => jobKindLabel(job, t)
 const showJobBar = job => !(isGaussian(job) && job.state === 'running' && !job.progress?.total)
-
-const tools = {
-  conversions: { titleKey: 'header.list.tasks', createKey: 'header.create.conversions', available: cfg => cfg?.sidecar?.available, open: () => openNewJob() },
-  'video-frames': { titleKey: 'nav.video', createKey: 'header.create.video', available: cfg => cfg?.videoAvailable, open: () => openVideo() },
-  'photo-params': { titleKey: 'nav.photos', createKey: 'header.create.photos', available: cfg => cfg?.sidecar?.photoParams, open: () => openPhotos() },
-  mesh: { titleKey: 'header.view.mesh', createKey: 'header.create.mesh', available: hasMeshEngine, open: () => openMesh() },
-  gaussian: { titleKey: 'header.view.gaussian', createKey: 'header.create.gaussian', available: hasGaussianOnlyEngine, open: () => openGaussian() },
-}
 
 function stageTextMap() {
   if (getLang() === 'en') {
@@ -185,7 +188,7 @@ function stageTextMap() {
     stereo: '生成表面先验', train: '训练三维高斯', clean: '清理浮空噪点',
     refine: '精修边缘纹理', appearance: '逐帧曝光一致化', export: '导出 3D Tiles',
     semantic_2d: '原生 2D 航拍智能解译', semantic_3d: '遮挡感知 3D 图割回投',
-    semantic_instances: '提取建筑/屋顶/光伏层级实例', semantic_export: '导出台账与语义资产', semantic_done: '三维语义解译完成',
+    semantic_instances: '提取建筑与设施层级实例', semantic_export: '导出台账与语义资产', semantic_done: '三维语义解译完成',
   }
 }
 
@@ -265,9 +268,7 @@ function splitPathSegments(path) {
 
 function pickProjectSegment(path, stripOsgbFile = false) {
   const segs = splitPathSegments(path)
-  if (stripOsgbFile && segs.length > 0 && segs[segs.length - 1].toLowerCase().endsWith('.osgb')) {
-    segs.pop()
-  }
+  if (stripOsgbFile && segs.length > 0 && segs[segs.length - 1].toLowerCase().endsWith('.osgb')) segs.pop()
   for (let i = segs.length - 1; i >= 0; i -= 1) {
     const cleaned = cleanTaskSegment(segs[i])
     if (!isGenericTaskSegment(cleaned)) return cleaned
@@ -287,6 +288,18 @@ function taskName(job) {
     || pickProjectSegment(job.spec?.input, true)
     || outSegs[outSegs.length - 1]
     || job.id
+}
+
+function matchesSearch(job, query) {
+  if (!query) return true
+  return taskName(job).toLowerCase().includes(query)
+    || (job.spec?.input || '').toLowerCase().includes(query)
+    || (job.spec?.output || '').toLowerCase().includes(query)
+}
+
+function filterByThreadChip(jobs, chip) {
+  if (chip === 'media') return jobs.filter(j => isVideo(j) || isPhoto(j))
+  return filterJobsForView(jobs, chip)
 }
 
 // ---------- Banner & Confirm ----------
@@ -325,32 +338,6 @@ function confirmAction({ title, description, accept }) {
   })
 }
 
-// ---------- Job Table ----------
-
-function captureTableFocus() {
-  const active = document.activeElement
-  const row = active?.closest?.('#jobs tr')
-  if (!row) return null
-  return { id: row.dataset.id, button: active.matches('button') ? active.textContent : null }
-}
-
-function restoreTableFocus(focus) {
-  if (!focus) return
-  const row = [...$('#jobs').rows].find(item => item.dataset.id === focus.id)
-  if (!row) return
-  const button = focus.button && [...row.querySelectorAll('button')].find(item => item.textContent === focus.button && !item.disabled)
-  ;(button || row).focus({ preventScroll: true })
-}
-
-function updateElapsedCells() {
-  const byId = new Map(state.jobs.map(job => [job.id, job]))
-  for (const row of $('#jobs').rows) {
-    const job = byId.get(row.dataset.id)
-    const cell = row.querySelector('.col-time')
-    if (job && cell) cell.textContent = elapsed(job)
-  }
-}
-
 function linkButton(text, handler, cls = '') {
   const button = document.createElement('button')
   button.type = 'button'
@@ -360,19 +347,294 @@ function linkButton(text, handler, cls = '') {
   return button
 }
 
-function renderJobs() {
-  const focus = captureTableFocus()
+// ---------- Sidebar & Inspector Layout Controls ----------
+
+function setSidebarCollapsed(collapsed) {
+  state.sidebarCollapsed = Boolean(collapsed)
+  $('#app').classList.toggle('sidebar-collapsed', state.sidebarCollapsed)
+  $('#toggle-sidebar')?.setAttribute('aria-pressed', String(state.sidebarCollapsed))
+}
+
+function setInspectorOpen(open) {
+  state.inspectorOpen = Boolean(open)
+  $('#inspector-pane').hidden = !state.inspectorOpen
+  $('#toggle-inspector')?.setAttribute('aria-pressed', String(state.inspectorOpen))
+}
+
+function setInspTab(tab) {
+  if (!['overview', 'console', 'artifacts'].includes(tab)) return
+  state.inspTab = tab
+  for (const btn of $$('[data-insp-tab]')) {
+    const active = btn.dataset.inspTab === tab
+    btn.classList.toggle('active', active)
+    btn.setAttribute('aria-selected', String(active))
+  }
+  syncInspectorTabVisibility()
+}
+
+function syncInspectorTabVisibility() {
+  const hasJob = Boolean(state.selected && state.allJobs.some(j => j.id === state.selected))
+  $('#inspector-empty').hidden = hasJob
+  $('#inspector-overview').hidden = !hasJob || state.inspTab !== 'overview'
+  $('#inspector-console').hidden = !hasJob || state.inspTab !== 'console'
+  $('#inspector-artifacts').hidden = !hasJob || state.inspTab !== 'artifacts'
+  if (hasJob && state.inspTab === 'console') renderLog()
+}
+
+$('#toggle-sidebar')?.addEventListener('click', () => setSidebarCollapsed(!state.sidebarCollapsed))
+$('#expand-sidebar-btn')?.addEventListener('click', () => setSidebarCollapsed(false))
+$('#toggle-inspector')?.addEventListener('click', () => setInspectorOpen(!state.inspectorOpen))
+$('#close-inspector')?.addEventListener('click', () => setInspectorOpen(false))
+
+for (const btn of $$('[data-insp-tab]')) {
+  btn.addEventListener('click', () => setInspTab(btn.dataset.inspTab))
+}
+
+// ---------- Workspace Tabs & Pipeline Switcher ----------
+
+function syncUnavailableNotice() {
+  const notice = $('#gaussian-unavailable')
+  const txt = $('#gaussian-unavailable-text')
+  if (!notice || !txt) return
+  if (state.pipeline === 'mesh') {
+    const ready = hasMeshEngine(state.config)
+    notice.hidden = Boolean(ready)
+    txt.textContent = state.config?.gaussianMeshError || state.config?.gaussianError || t('gr.summaryMeshWait')
+  } else if (state.pipeline === 'gaussian') {
+    const ready = hasGaussianOnlyEngine(state.config)
+    notice.hidden = Boolean(ready)
+    txt.textContent = state.config?.gaussianError || t('gr.summaryGsWait')
+  } else {
+    notice.hidden = true
+  }
+}
+
+function switchPipeline(pipe) {
+  if (!['conversions', 'mesh', 'gaussian', 'video-frames', 'photo-params'].includes(pipe)) return
+  state.pipeline = pipe
+  for (const btn of $$('[data-pipeline]')) {
+    const active = btn.dataset.pipeline === pipe
+    btn.classList.toggle('active', active)
+    btn.setAttribute('aria-selected', String(active))
+  }
+  for (const pane of $$('[data-pipeline-pane]')) {
+    pane.hidden = pane.dataset.pipelinePane !== pipe
+  }
+  if (pipe === 'mesh') prepareMeshForm()
+  if (pipe === 'gaussian') prepareGaussianForm()
+  if (pipe === 'video-frames') openVideoInline()
+  syncUnavailableNotice()
+}
+
+function switchWorkspaceTab(tab) {
+  if (!['studio', 'viewport', 'runs', 'runtime', 'settings'].includes(tab)) return
+  if (tab !== 'viewport' && state.viewportImmersive) {
+    state.viewportImmersive = false
+    $('#app').classList.remove('viewport-immersive')
+  }
+  if (tab === 'viewport' && state.wsTab !== 'viewport') {
+    state.previousTabBeforeViewport = state.wsTab
+  }
+  state.wsTab = tab
+  for (const btn of $$('[data-ws-tab]')) {
+    const active = btn.dataset.wsTab === tab
+    btn.classList.toggle('active', active)
+    btn.setAttribute('aria-selected', String(active))
+  }
+  for (const id of ['studio', 'viewport', 'runs', 'runtime', 'settings']) {
+    const panel = $(`#tab-${id}`)
+    if (panel) panel.hidden = id !== tab
+  }
+  if (tab === 'runtime') {
+    gaussianRuntime.open()
+  } else {
+    gaussianRuntime.hide()
+  }
+  if (tab === 'settings') {
+    loadDoctor()
+    loadCertificateSettings()
+    loadRetention()
+  }
+  if (tab === 'runs') renderRunsTable()
+  if (tab === 'viewport') syncViewportUI()
+}
+
+for (const btn of $$('[data-ws-tab]')) {
+  btn.addEventListener('click', () => switchWorkspaceTab(btn.dataset.wsTab))
+}
+for (const btn of $$('[data-pipeline]')) {
+  btn.addEventListener('click', () => switchPipeline(btn.dataset.pipeline))
+}
+$('#sidebar-runtime-btn')?.addEventListener('click', () => switchWorkspaceTab('runtime'))
+$('#sidebar-settings-btn')?.addEventListener('click', () => switchWorkspaceTab('settings'))
+$('#gaussian-runtime-toggle')?.addEventListener('click', () => switchWorkspaceTab('runtime'))
+$('#vp-go-runs')?.addEventListener('click', () => switchWorkspaceTab('runs'))
+$('#vp-go-studio')?.addEventListener('click', () => switchWorkspaceTab('studio'))
+
+$('#add')?.addEventListener('click', () => {
+  switchWorkspaceTab('studio')
+  const focusMap = {
+    conversions: '#input',
+    mesh: '#mesh-input',
+    gaussian: '#gaussian-input',
+    'video-frames': '#video-input',
+    'photo-params': '#photo-input',
+  }
+  $(focusMap[state.pipeline] || '#input')?.focus()
+})
+
+for (const chip of $$('[data-thread-filter]')) {
+  chip.addEventListener('click', () => {
+    state.threadFilter = chip.dataset.threadFilter
+    for (const c of $$('[data-thread-filter]')) c.classList.toggle('active', c === chip)
+    renderSidebarThreads()
+  })
+}
+
+for (const tab of $$('[data-runs-filter]')) {
+  tab.addEventListener('click', () => {
+    state.runsFilter = tab.dataset.runsFilter
+    for (const el of $$('[data-runs-filter]')) el.classList.toggle('active', el === tab)
+    renderRunsTable()
+  })
+}
+
+for (const chip of $$('[data-gr-filter]')) {
+  chip.addEventListener('click', () => {
+    const mode = chip.dataset.grFilter
+    for (const el of $$('[data-gr-filter]')) el.classList.toggle('active', el === chip)
+    gaussianRuntime.setFilter(mode)
+  })
+}
+
+window.addEventListener('hashchange', () => {
+  const next = resolveWorkspaceRoute(location.hash)
+  if (next.tab === 'studio') switchPipeline(next.pipeline)
+  switchWorkspaceTab(next.tab)
+})
+
+// ---------- Thread Sidebar, Runs Table & Recent Scenes ----------
+
+function renderThreadItem(job) {
+  const row = document.createElement('button')
+  row.type = 'button'
+  row.className = `thread-row${state.selected === job.id ? ' selected' : ''}`
+  row.dataset.id = job.id
+
+  const top = document.createElement('div')
+  top.className = 'thread-row-top'
+  const dot = document.createElement('span')
+  dot.className = `status-dot ${job.state}`
+  const name = document.createElement('span')
+  name.className = 'thread-name'
+  name.textContent = taskName(job)
+  name.title = taskName(job)
+  top.append(dot, name)
+
+  if (isPreviewable3D(job)) {
+    const quick = document.createElement('span')
+    quick.className = 'thread-quick-3d'
+    quick.textContent = t('sidebar.preview3d')
+    quick.title = t('insp.openViewport')
+    quick.addEventListener('click', event => {
+      event.stopPropagation()
+      openPreview(job.id)
+    })
+    top.append(quick)
+  }
+
+  const meta = document.createElement('div')
+  meta.className = 'thread-meta'
+  const leftMeta = document.createElement('span')
+  leftMeta.textContent = isActiveJob(job) ? progressText(job) : jobKind(job)
+  const rightMeta = document.createElement('span')
+  rightMeta.textContent = isActiveJob(job) ? `${percent(job)}%` : elapsed(job)
+  meta.append(leftMeta, rightMeta)
+
+  row.append(top, meta)
+  if (isActiveJob(job) && showJobBar(job)) {
+    const prog = document.createElement('div')
+    prog.className = 'thread-progress'
+    const fill = document.createElement('span')
+    fill.style.width = `${percent(job)}%`
+    prog.append(fill)
+    row.append(prog)
+  }
+
+  row.addEventListener('click', () => openDetail(job.id, 'job'))
+  return row
+}
+
+function renderSidebarThreads() {
   const query = state.search.trim().toLowerCase()
-  $('#task-count').textContent = String(state.jobs.length)
-  const filtered = state.jobs.filter(job => !query
-    || taskName(job).toLowerCase().includes(query)
-    || (job.spec?.input || '').toLowerCase().includes(query)
-    || (job.spec?.output || '').toLowerCase().includes(query))
+  const filtered = filterByThreadChip(state.allJobs, state.threadFilter).filter(j => matchesSearch(j, query))
+  const active = filtered.filter(isActiveJob)
+  const history = filtered.filter(j => !isActiveJob(j))
+
+  $('#threads-active-group').hidden = active.length === 0
+  $('#threads-active-count').textContent = String(active.length)
+  $('#threads-active-list').replaceChildren(...active.map(renderThreadItem))
+
+  $('#threads-history-count').textContent = String(history.length)
+  $('#threads-history-list').replaceChildren(...history.map(renderThreadItem))
+  $('#threads-empty').hidden = history.length > 0 || active.length > 0
+
+  const totalActive = state.allJobs.filter(isActiveJob).length
+  const totalDone = state.allJobs.filter(j => j.state === 'succeeded').length
+  $('#topbar-active-pill').hidden = totalActive === 0
+  if (totalActive > 0) $('#topbar-active-text').textContent = `${totalActive} ${t('runs.kpiActive')}`
+  const badge = $('#ws-runs-badge')
+  badge.hidden = totalActive === 0
+  badge.textContent = String(totalActive)
+
+  $('#runs-active-count').textContent = String(totalActive)
+  $('#runs-done-count').textContent = String(totalDone)
+  $('#task-count').textContent = String(state.allJobs.length)
+}
+
+function renderRecentScenes() {
+  const ready = state.allJobs.filter(isPreviewable3D).slice(0, 3)
+  const strip = $('#recent-scenes-strip')
+  const list = $('#recent-scenes-list')
+  if (!strip || !list) return
+  strip.hidden = ready.length === 0
+  list.replaceChildren(...ready.map(job => {
+    const chip = document.createElement('button')
+    chip.type = 'button'
+    chip.className = 'scene-chip'
+    const dot = document.createElement('span')
+    dot.className = 'status-dot ok'
+    const label = document.createElement('span')
+    label.textContent = taskName(job)
+    chip.append(dot, label)
+    chip.addEventListener('click', () => openPreview(job.id))
+    return chip
+  }))
+}
+
+function updateElapsedCells() {
+  const byId = new Map(state.allJobs.map(job => [job.id, job]))
+  for (const row of $('#jobs').rows) {
+    const job = byId.get(row.dataset.id)
+    const cell = row.querySelector('.col-time')
+    if (job && cell) cell.textContent = elapsed(job)
+  }
+  if (state.selected && state.inspTab === 'overview') {
+    const el = $('#inspector-overview .detail-state .time')
+    const job = byId.get(state.selected)
+    if (el && job) el.textContent = elapsed(job)
+  }
+}
+
+function renderRunsTable() {
+  const query = state.search.trim().toLowerCase()
+  const filtered = filterJobsForView(state.allJobs, state.runsFilter).filter(j => matchesSearch(j, query))
   const body = $('#jobs')
   body.replaceChildren(...filtered.map(job => {
     const row = document.createElement('tr')
     row.dataset.id = job.id
-    const active = ['queued', 'running', 'pausing', 'paused'].includes(job.state)
+    row.classList.toggle('selected', state.selected === job.id)
+    const active = isActiveJob(job)
 
     const nameCell = document.createElement('td')
     const name = document.createElement('div')
@@ -415,7 +677,7 @@ function renderJobs() {
     const ops = document.createElement('div')
     ops.className = 'ops'
     ops.append(...jobActions(job))
-    if ((!job.spec.type || (isGaussian(job) && !isSemanticJob(job))) && job.state === 'succeeded') {
+    if (isPreviewable3D(job)) {
       const previewTxt = isGaussian(job) ? t('action.previewGaussian') : (job.spec.preview ? t('action.previewFaithful') : t('action.preview'))
       ops.append(linkButton(previewTxt, () => openPreview(job.id), 'preview-link'))
       if (hasLightPreview(job)) ops.append(linkButton(t('action.previewLight'), () => openPreview(job.id, true), 'preview-link'))
@@ -434,17 +696,17 @@ function renderJobs() {
     if (!job.spec.type || isMeshJob(job)) {
       ops.append(linkButton(t('action.ortho'), () => openDetail(job.id, 'orthophoto'), job.report?.orthophoto?.status === 'failed' ? 'danger' : ''))
     }
-    ops.append(linkButton(t('action.detail'), () => openDetail(job.id)))
+    ops.append(linkButton(t('action.detail'), () => openDetail(job.id, 'job')))
     opsCell.append(ops)
 
     row.append(nameCell, stateCell, timeCell, pathCell, opsCell)
     row.tabIndex = 0
     row.addEventListener('click', event => {
       if (event.target.closest('button')) return
-      openDetail(job.id)
+      openDetail(job.id, 'job')
     })
     row.addEventListener('keydown', event => {
-      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openDetail(job.id) }
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openDetail(job.id, 'job') }
     })
     return row
   }))
@@ -452,35 +714,37 @@ function renderJobs() {
   $('.jobs-table').hidden = !hasJobs
   $('#empty').hidden = hasJobs
   if (!hasJobs) {
-    const searching = Boolean(query)
-    $('#empty-title').textContent = searching ? t('empty.searchTitle') : t('empty.title')
-    $('#empty-description').textContent = searching ? t('empty.searchDesc') : t('empty.desc')
+    $('#empty-title').textContent = query ? t('empty.searchTitle') : t('empty.title')
+    $('#empty-description').textContent = query ? t('empty.searchDesc') : t('empty.desc')
   }
-  restoreTableFocus(focus)
 }
 
-function actionButton(label, handler) {
-  return linkButton(label, handler)
+function renderAllJobViews() {
+  renderSidebarThreads()
+  renderRecentScenes()
+  renderRunsTable()
+  syncViewportSelectOptions()
+  syncInspectorTabVisibility()
 }
 
 function jobActions(job) {
   const buttons = []
   const pauseResume = !job.spec.type ? state.config?.sidecar?.pauseResume : isVideo(job)
   if ((job.state === 'running' || job.state === 'queued') && pauseResume && !isGaussian(job)) {
-    buttons.push(actionButton(t('action.pause'), () => act(job, 'pause')))
+    buttons.push(linkButton(t('action.pause'), () => act(job, 'pause')))
   }
   if (job.state === 'paused' && pauseResume && !isGaussian(job)) {
-    buttons.push(actionButton(t('action.resume'), () => act(job, 'resume')))
+    buttons.push(linkButton(t('action.resume'), () => act(job, 'resume')))
   }
-  if (['queued', 'running', 'pausing', 'paused'].includes(job.state)) {
-    buttons.push(actionButton(t('action.cancel'), () => act(job, 'cancel')))
+  if (isActiveJob(job)) {
+    buttons.push(linkButton(t('action.cancel'), () => act(job, 'cancel')))
   }
   if (job.state === 'failed' || job.state === 'canceled') {
-    buttons.push(actionButton(t('action.retry'), () => retryJob(job)))
-    buttons.push(actionButton(t('action.delete'), () => deleteJob(job)))
+    buttons.push(linkButton(t('action.retry'), () => retryJob(job)))
+    buttons.push(linkButton(t('action.delete'), () => deleteJob(job)))
   }
   if (job.state === 'succeeded') {
-    buttons.push(actionButton(t('action.delete'), () => deleteJob(job)))
+    buttons.push(linkButton(t('action.delete'), () => deleteJob(job)))
   }
   for (const button of buttons) button.disabled = state.pending.has(job.id)
   return buttons
@@ -488,23 +752,23 @@ function jobActions(job) {
 
 async function act(job, action) {
   state.pending.add(job.id)
-  renderJobs()
+  renderAllJobViews()
   try {
     const updated = await api(`${jobPath(job)}/${action}`, { method: 'POST' })
     applyJob(updated)
   } catch (error) { notify(error.message, true) }
-  finally { state.pending.delete(job.id); renderJobs() }
+  finally { state.pending.delete(job.id); renderAllJobViews() }
 }
 
 async function retryJob(job) {
   state.pending.add(job.id)
-  renderJobs()
+  renderAllJobViews()
   try {
     const created = await api(`/api/${queueOf(job)}/jobs`, { method: 'POST', body: JSON.stringify(job.spec) })
     applyJob(created)
-    if (state.selected === job.id) openDetail(created.id)
+    if (state.selected === job.id) openDetail(created.id, 'job')
   } catch (error) { notify(error.message, true) }
-  finally { state.pending.delete(job.id); renderJobs() }
+  finally { state.pending.delete(job.id); renderAllJobViews() }
 }
 
 async function deleteJob(job) {
@@ -515,7 +779,7 @@ async function deleteJob(job) {
   })
   if (!confirmed) return
   state.pending.add(job.id)
-  renderJobs()
+  renderAllJobViews()
   try {
     const response = await fetch(withToken(jobPath(job)), { method: 'DELETE' })
     if (!response.ok) {
@@ -523,50 +787,79 @@ async function deleteJob(job) {
       try { msg = (await response.json()).error || msg } catch {}
       throw new Error(msg)
     }
-    state.jobs = state.jobs.filter(j => j.id !== job.id)
-    if (state.selected === job.id) $('#detail-dialog').close()
+    state.allJobs = state.allJobs.filter(j => j.id !== job.id)
+    if (state.selected === job.id) {
+      state.selected = null
+      stopStreaming()
+      $('#detail-title').textContent = t('insp.title')
+      $('#detail-kind').hidden = true
+    }
+    if (state.viewportJobId === job.id) {
+      state.viewportJobId = null
+      $('#preview-frame').src = 'about:blank'
+      syncViewportUI()
+    }
     notify(t('msg.deleted'))
   } catch (error) {
     notify(t('msg.deleteFailed', { msg: error.message }), true)
   } finally {
     state.pending.delete(job.id)
-    renderJobs()
+    renderAllJobViews()
   }
 }
 
 function applyJob(job) {
   if (!job?.id) return
-  if (!['tasks', 'conversions', 'video-frames', 'photo-params', 'mesh', 'gaussian'].includes(state.view)) return
-  const index = state.jobs.findIndex(item => item.id === job.id)
-  if (index >= 0) state.jobs[index] = job
-  else state.jobs.unshift(job)
-  state.jobs = filterJobsForView(state.jobs, state.view)
-  renderJobs()
+  const index = state.allJobs.findIndex(item => item.id === job.id)
+  if (index >= 0) state.allJobs[index] = job
+  else state.allJobs.unshift(job)
+  renderAllJobViews()
   if (state.selected === job.id) renderDetail(job)
 }
 
 async function refreshJobs() {
-  if (!['tasks', 'conversions', 'video-frames', 'photo-params', 'mesh', 'gaussian'].includes(state.view)) return
-  const requestedView = state.view
-  const queue = ['mesh', 'gaussian'].includes(requestedView) ? 'gaussian' : (requestedView === 'tasks' ? '' : requestedView)
   try {
-    const jobs = await api(queue ? `/api/${queue}/jobs` : '/api/jobs')
-    if (state.view !== requestedView) return
-    state.jobs = filterJobsForView(jobs, requestedView)
-    renderJobs()
+    const payload = await api('/api/jobs')
+    const list = Array.isArray(payload) ? payload : (Array.isArray(payload?.jobs) ? payload.jobs : [])
+    state.allJobs = list
+    renderAllJobViews()
     if (state.selected) {
-      const current = state.jobs.find(item => item.id === state.selected)
+      const current = state.allJobs.find(item => item.id === state.selected)
       if (current) renderDetail(current)
     }
   } catch {}
 }
 
-// ---------- 3D Viewport & Creation Modals ----------
+// ---------- Inline 3D Viewport ----------
+
+function syncViewportSelectOptions() {
+  const select = $('#viewport-scene-select')
+  if (!select) return
+  const scenes = state.allJobs.filter(isPreviewable3D)
+  const opts = [new Option(t('vp.noSceneOption'), '')]
+  for (const j of scenes) {
+    opts.push(new Option(`${taskName(j)} (${jobKind(j)})`, j.id))
+  }
+  select.replaceChildren(...opts)
+  select.value = state.viewportJobId && scenes.some(j => j.id === state.viewportJobId) ? state.viewportJobId : ''
+  const semBtn = $('#viewport-semantic-btn')
+  if (semBtn) semBtn.hidden = !select.value
+}
+
+function syncViewportUI() {
+  syncViewportSelectOptions()
+  const frame = $('#preview-frame')
+  const empty = $('#viewport-empty')
+  const hasLoaded = Boolean(state.viewportJobId && frame.src && frame.src !== 'about:blank')
+  frame.hidden = !hasLoaded
+  empty.hidden = hasLoaded
+  $('#viewport-immersive-btn').textContent = state.viewportImmersive ? t('vp.exitImmersive') : t('vp.immersive')
+}
 
 function openPreview(id, lightweight = false, forcedKind = '', openSemantic = false) {
-  const job = state.jobs.find(item => item.id === id)
+  const job = state.allJobs.find(item => item.id === id)
   const targetId = (job && isSemanticJob(job) && job.spec?.sourceJobId) ? job.spec.sourceJobId : id
-  const targetJob = state.jobs.find(item => item.id === targetId) || job
+  const targetJob = state.allJobs.find(item => item.id === targetId) || job
   const isMesh = forcedKind === 'mesh' || (targetJob && isMeshJob(targetJob))
   const kind = forcedKind === 'gaussian'
     ? '&kind=gaussian'
@@ -581,11 +874,34 @@ function openPreview(id, lightweight = false, forcedKind = '', openSemantic = fa
   const sep = entry.includes('?') ? '&' : '?'
   const semParam = openSemantic && !lightweight ? '&semantic=1' : ''
   const url = withToken(`${entry}${sep}job=${encodeURIComponent(targetId)}${kind}${semParam}`)
+  state.viewportJobId = targetId
   $('#preview-frame').src = url
-  $('#preview-dialog').showModal()
+  switchWorkspaceTab('viewport')
+  syncViewportUI()
 }
 
-$('#preview-frame').addEventListener('load', () => {
+$('#viewport-scene-select')?.addEventListener('change', event => {
+  const id = event.target.value
+  if (!id) {
+    state.viewportJobId = null
+    $('#preview-frame').src = 'about:blank'
+    syncViewportUI()
+    return
+  }
+  openPreview(id)
+})
+
+$('#viewport-semantic-btn')?.addEventListener('click', () => {
+  if (state.viewportJobId) openPreview(state.viewportJobId, false, '', true)
+})
+
+$('#viewport-immersive-btn')?.addEventListener('click', () => {
+  state.viewportImmersive = !state.viewportImmersive
+  $('#app').classList.toggle('viewport-immersive', state.viewportImmersive)
+  syncViewportUI()
+})
+
+$('#preview-frame')?.addEventListener('load', () => {
   try {
     $('#preview-frame').contentWindow?.postMessage({
       type: 'jinggou-prefs',
@@ -595,40 +911,43 @@ $('#preview-frame').addEventListener('load', () => {
   } catch {}
 })
 
-$('#preview-dialog').addEventListener('close', () => {
-  $('#preview-frame').src = 'about:blank'
-})
-
 window.addEventListener('message', event => {
   if (event.origin === location.origin && event.data?.type === 'close-preview') {
-    $('#preview-dialog').close()
+    if (state.viewportImmersive) {
+      state.viewportImmersive = false
+      $('#app').classList.remove('viewport-immersive')
+      syncViewportUI()
+    } else {
+      switchWorkspaceTab(state.previousTabBeforeViewport || 'studio')
+    }
   }
 })
 
-// Video Frames
-const videoModal = setupVideoImport({
+// ---------- Inline Studio Pipeline Forms ----------
+
+// Video Frames (setupVideoImport already POSTs /api/video-frames/jobs and returns job)
+const openVideoFn = setupVideoImport({
   api,
-  onSubmit: async spec => {
-    const job = await api('/api/video-frames/jobs', { method: 'POST', body: JSON.stringify(spec) })
-    $('#video-dialog').close()
+  onSubmit: job => {
     applyJob(job)
-    openDetail(job.id)
+    openDetail(job.id, 'job')
+    notify(t('state.queued'))
   },
 })
 
-function openVideo(prefillPath = '') {
-  videoModal.open()
+function openVideoInline(prefillPath = '') {
   if (prefillPath) {
     $('#video-input').value = prefillPath
     $('#video-input').dispatchEvent(new Event('change'))
   }
+  openVideoFn()
 }
 
-// Photo Pose Prep
-function openPhotos(prefillPath = '') {
+function openPhotosInline(prefillPath = '') {
   $('#photo-status').textContent = ''
   if (prefillPath) $('#photo-input').value = prefillPath
-  $('#photos-dialog').showModal()
+  switchWorkspaceTab('studio')
+  switchPipeline('photo-params')
   $('#photo-input').focus()
 }
 
@@ -636,12 +955,12 @@ $('#photo-form').onsubmit = async event => {
   event.preventDefault()
   const button = event.currentTarget.querySelector('[type=submit]')
   button.disabled = true
+  $('#photo-status').textContent = ''
   try {
     const spec = { type: 'photo-params', input: $('#photo-input').value.trim(), output: $('#photo-output').value.trim(), forceGimbal: $('#force-gimbal').checked }
     const job = await api('/api/photo-params/jobs', { method: 'POST', body: JSON.stringify(spec) })
-    $('#photos-dialog').close()
     applyJob(job)
-    openDetail(job.id)
+    openDetail(job.id, 'job')
   } catch (error) { $('#photo-status').textContent = error.message }
   finally { button.disabled = false }
 }
@@ -651,31 +970,23 @@ function defaultModelingOutput(input, suffix) {
   return cleaned ? `${cleaned}-${suffix}` : ''
 }
 
-// Mesh Dialog
-function openMesh(prefillPath = '') {
-  delete $('#mesh-output').dataset.touched
-  $('#mesh-ortho').value = ''
-  $('#mesh-texture-enhance').value = 'auto'
-  $('#mesh-quality').value = 'standard'
-  if ($('#mesh-semantic')) {
-    $('#mesh-semantic').checked = false
-    $('#mesh-semantic-options').hidden = true
-  }
-  $('#mesh-status').textContent = ''
+function prepareMeshForm(prefillPath = '') {
   const videoAvailable = Boolean(state.config?.videoAvailable)
   const canPickVideo = Boolean(videoAvailable && state.config?.videoPickerAvailable && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname))
-  $('#mesh-input-label').textContent = t(videoAvailable ? 'mesh.inputLabelVideo' : 'mesh.inputLabelPhoto')
+  $('#mesh-input-label').textContent = videoAvailable ? 'IN/MP4' : 'IN'
   $('#mesh-input').placeholder = t(videoAvailable ? 'mesh.inputPhVideo' : 'mesh.inputPhPhoto')
   $('#mesh-input-hint').textContent = t(videoAvailable ? 'mesh.inputHintVideo' : 'mesh.inputHintPhoto')
   $('#mesh-video-pick').hidden = !canPickVideo
-  if (prefillPath) $('#mesh-input').value = prefillPath
+  if (prefillPath) {
+    $('#mesh-input').value = prefillPath
+    delete $('#mesh-output').dataset.touched
+  }
   const derived = defaultModelingOutput($('#mesh-input').value, 'mesh')
-  if (derived) $('#mesh-output').value = derived
-  $('#mesh-dialog').showModal()
-  $('#mesh-input').focus()
+  if (derived && $('#mesh-output').dataset.touched !== '1') $('#mesh-output').value = derived
+  if ($('#mesh-submit')) $('#mesh-submit').disabled = !hasMeshEngine(state.config)
 }
 
-$('#mesh-video-pick').addEventListener('click', async () => {
+$('#mesh-video-pick')?.addEventListener('click', async () => {
   try {
     const picked = await api('/api/video/pick', { method: 'POST' })
     if (picked?.path) {
@@ -689,27 +1000,20 @@ $('#mesh-video-pick').addEventListener('click', async () => {
 
 $('#mesh-input').addEventListener('change', () => {
   const derived = defaultModelingOutput($('#mesh-input').value, 'mesh')
-  if (!derived) return
-  if ($('#mesh-output').dataset.touched === '1' && $('#mesh-output').value.trim()) return
+  if (!derived || ($('#mesh-output').dataset.touched === '1' && $('#mesh-output').value.trim())) return
   $('#mesh-output').value = derived
 })
 $('#mesh-output').addEventListener('input', () => { $('#mesh-output').dataset.touched = '1' })
-
-if ($('#mesh-semantic')) {
-  $('#mesh-semantic').addEventListener('change', () => {
-    $('#mesh-semantic-options').hidden = !$('#mesh-semantic').checked
-  })
-}
-if ($('#gaussian-semantic')) {
-  $('#gaussian-semantic').addEventListener('change', () => {
-    $('#gaussian-semantic-options').hidden = !$('#gaussian-semantic').checked
-  })
-}
+$('#mesh-semantic')?.addEventListener('change', () => {
+  $('#mesh-semantic-options').hidden = !$('#mesh-semantic').checked
+})
+$('#gaussian-semantic')?.addEventListener('change', () => {
+  $('#gaussian-semantic-options').hidden = !$('#gaussian-semantic').checked
+})
 
 $('#mesh-form').addEventListener('submit', async event => {
   event.preventDefault()
-  const form = event.currentTarget
-  const button = form.querySelector('[type=submit]')
+  const button = $('#mesh-submit')
   const message = $('#mesh-status')
   button.disabled = true
   message.textContent = ''
@@ -729,18 +1033,17 @@ $('#mesh-form').addEventListener('submit', async event => {
   }
   try {
     const job = await api('/api/gaussian/jobs', { method: 'POST', body: JSON.stringify(spec) })
-    $('#mesh-dialog').close()
     applyJob(job)
-    openDetail(job.id)
+    openDetail(job.id, 'job')
     notify(t('msg.meshSubmitted'))
   } catch (error) {
     message.textContent = error.message
   } finally {
-    button.disabled = false
+    button.disabled = !hasMeshEngine(state.config)
   }
 })
 
-// 3D Gaussian Dialog
+// 3D Gaussian Form
 const gaussianQualityOptions = Array.from($('#gaussian-quality').options)
 function showGaussianEngine() {
   const engine = $('#gaussian-engine').value
@@ -761,26 +1064,19 @@ function showGaussianEngine() {
   $('#gaussian-engine-info').textContent = portable
     ? 'OpenMVS multi-view depth + Brush training.'
     : engine === 'cuda'
-      ? (state.config?.gaussianCUDAError ? state.config.gaussianCUDAError : 'CUDA COLMAP + gsplat GPU training.')
-      : state.config?.gaussianOpenMVSError || state.config?.gaussianCUDAError || 'Brush multi-view 3DGS training.'
-
+      ? (state.config?.gaussianCUDAError || 'CUDA COLMAP + gsplat GPU training.')
+      : (state.config?.gaussianOpenMVSError || state.config?.gaussianCUDAError || 'Brush multi-view 3DGS training.')
   const derived = defaultModelingOutput($('#gaussian-input').value, 'gaussian')
-  if (derived && $('#gaussian-output').dataset.touched !== '1') {
-    $('#gaussian-output').value = derived
-  }
+  if (derived && $('#gaussian-output').dataset.touched !== '1') $('#gaussian-output').value = derived
 }
 $('#gaussian-engine').addEventListener('change', showGaussianEngine)
 
-function openGaussian(prefillPath = '') {
-  delete $('#gaussian-output').dataset.touched
+function prepareGaussianForm(prefillPath = '') {
   $('#gaussian-status').textContent = ''
-  $('#gaussian-quality').replaceChildren(...gaussianQualityOptions.map(opt => new Option(opt.text, opt.value)))
-  $('#gaussian-terrain').checked = true
-  if ($('#gaussian-semantic')) {
-    $('#gaussian-semantic').checked = false
-    $('#gaussian-semantic-options').hidden = true
+  if (prefillPath) {
+    $('#gaussian-input').value = prefillPath
+    delete $('#gaussian-output').dataset.touched
   }
-  if (prefillPath) $('#gaussian-input').value = prefillPath
   const engine = $('#gaussian-engine')
   const rawChoices = gaussianOnlyEngines(state.config)
   const preferredOrder = ['cuda', 'openmvs', 'brush']
@@ -793,28 +1089,24 @@ function openGaussian(prefillPath = '') {
     openmvs: 'Multi-View Depth + Brush',
     brush: 'Brush 3DGS',
   }
-  const options = (choices.length ? choices : ['brush']).map(key => new Option(names[key] || key, key))
-  engine.replaceChildren(...options)
+  engine.replaceChildren(...(choices.length ? choices : ['brush']).map(key => new Option(names[key] || key, key)))
   engine.value = choices[0] || 'brush'
   engine.disabled = choices.length < 2
   $('#gaussian-quality').value = engine.value === 'cuda' ? 'standard' : 'balanced'
   showGaussianEngine()
-  $('#gaussian-dialog').showModal()
-  $('#gaussian-input').focus()
+  if ($('#gaussian-submit')) $('#gaussian-submit').disabled = !hasGaussianOnlyEngine(state.config)
 }
 
 $('#gaussian-input').addEventListener('change', () => {
   const derived = defaultModelingOutput($('#gaussian-input').value, 'gaussian')
-  if (!derived) return
-  if ($('#gaussian-output').dataset.touched === '1' && $('#gaussian-output').value.trim()) return
+  if (!derived || ($('#gaussian-output').dataset.touched === '1' && $('#gaussian-output').value.trim())) return
   $('#gaussian-output').value = derived
 })
 $('#gaussian-output').addEventListener('input', () => { $('#gaussian-output').dataset.touched = '1' })
 
 $('#gaussian-form').addEventListener('submit', async event => {
   event.preventDefault()
-  const form = event.currentTarget
-  const button = form.querySelector('[type=submit]')
+  const button = $('#gaussian-submit')
   const message = $('#gaussian-status')
   button.disabled = true
   message.textContent = ''
@@ -834,35 +1126,21 @@ $('#gaussian-form').addEventListener('submit', async event => {
   }
   try {
     const job = await api('/api/gaussian/jobs', { method: 'POST', body: JSON.stringify(spec) })
-    $('#gaussian-dialog').close()
     applyJob(job)
-    openDetail(job.id)
+    openDetail(job.id, 'job')
     notify(t('msg.gsSubmitted'))
   } catch (error) {
     message.textContent = error.message
   } finally {
-    button.disabled = false
+    button.disabled = !hasGaussianOnlyEngine(state.config)
   }
 })
 
-// OSGB Conversion Dialog
-function openNewJob(prefillPath = '') {
-  delete $('#output').dataset.touched
-  $('#form-message').textContent = ''
-  if (prefillPath) {
-    $('#input').value = prefillPath
-    $('#input').dispatchEvent(new Event('change'))
-  }
-  $('#new-job-dialog').showModal()
-  $('#input').focus()
-}
-
-$('#add').addEventListener('click', () => tools[state.view]?.open())
-
+// OSGB Conversion Form
 $('#input').addEventListener('change', () => {
+  if (document.activeElement === $('#output')) return
   const input = $('#input').value.trim().replace(/[\\/]+$/, '')
-  if (!input) return
-  if ($('#output').dataset.touched === '1' && $('#output').value.trim()) return
+  if (!input || ($('#output').dataset.touched === '1' && $('#output').value.trim())) return
   $('#output').value = `${input}-3dtiles`
 })
 $('#output').addEventListener('input', () => { $('#output').dataset.touched = '1' })
@@ -891,9 +1169,8 @@ $('#new-job').addEventListener('submit', async event => {
   try {
     const job = await api('/api/conversions/jobs', { method: 'POST', body: JSON.stringify(body) })
     rememberDefaults(body)
-    $('#new-job-dialog').close()
-    await refreshJobs()
-    openDetail(job.id)
+    applyJob(job)
+    openDetail(job.id, 'job')
     notify(t('msg.convSubmitted'))
   } catch (error) {
     message.textContent = error.message
@@ -902,21 +1179,13 @@ $('#new-job').addEventListener('submit', async event => {
   }
 })
 
-// Bento Quick-Launch Cards
-$('#bento-conv')?.addEventListener('click', () => openNewJob())
-$('#bento-mesh')?.addEventListener('click', () => openMesh())
-$('#bento-gs')?.addEventListener('click', () => openGaussian())
-$('#bento-video')?.addEventListener('click', () => openVideo())
-$('#bento-photos')?.addEventListener('click', () => openPhotos())
-
 // Smart Drag-and-Drop Intake
 const dropOverlay = $('#drop-overlay')
 let dragDepth = 0
 
 function extractDroppedPath(dataTransfer) {
   if (!dataTransfer) return ''
-  const files = [...(dataTransfer.files || [])]
-  for (const f of files) {
+  for (const f of [...(dataTransfer.files || [])]) {
     if (f?.path) return f.path
   }
   const plain = (dataTransfer.getData('text/plain') || '').trim()
@@ -930,45 +1199,32 @@ function extractDroppedPath(dataTransfer) {
 
 function openDropPicker(droppedPath) {
   $('#drop-path-preview').textContent = droppedPath
-  const choices = $('#drop-choices')
   const isMp4 = /\.mp4$/i.test(droppedPath)
   const items = isMp4
     ? [
-        [t('drop.useForVideo'), () => openVideo(droppedPath)],
-        [t('drop.useForMesh'), () => openMesh(droppedPath)],
+        [t('drop.useForVideo'), () => { switchWorkspaceTab('studio'); switchPipeline('video-frames'); openVideoInline(droppedPath) }],
+        [t('drop.useForMesh'), () => { switchWorkspaceTab('studio'); switchPipeline('mesh'); prepareMeshForm(droppedPath) }],
       ]
     : [
-        [t('drop.useForConv'), () => openNewJob(droppedPath)],
-        [t('drop.useForMesh'), () => openMesh(droppedPath)],
-        [t('drop.useForGs'), () => openGaussian(droppedPath)],
-        [t('drop.useForPhotos'), () => openPhotos(droppedPath)],
+        [t('drop.useForConv'), () => { switchWorkspaceTab('studio'); switchPipeline('conversions'); $('#input').value = droppedPath; $('#input').dispatchEvent(new Event('change')) }],
+        [t('drop.useForMesh'), () => { switchWorkspaceTab('studio'); switchPipeline('mesh'); prepareMeshForm(droppedPath) }],
+        [t('drop.useForGs'), () => { switchWorkspaceTab('studio'); switchPipeline('gaussian'); prepareGaussianForm(droppedPath) }],
+        [t('drop.useForPhotos'), () => openPhotosInline(droppedPath)],
       ]
-  choices.replaceChildren(...items.map(([label, fn]) => {
+  $('#drop-choices').replaceChildren(...items.map(([label, fn]) => {
     const btn = document.createElement('button')
     btn.type = 'button'
-    btn.className = 'secondary'
+    btn.className = 'secondary-btn'
     btn.textContent = label
-    btn.addEventListener('click', () => {
-      $('#drop-dialog').close()
-      fn()
-    })
+    btn.addEventListener('click', () => { $('#drop-dialog').close(); fn() })
     return btn
   }))
   $('#drop-dialog').showModal()
 }
 
-window.addEventListener('dragenter', event => {
-  event.preventDefault()
-  dragDepth++
-  dropOverlay.hidden = false
-})
-window.addEventListener('dragover', event => {
-  event.preventDefault()
-})
-window.addEventListener('dragleave', () => {
-  dragDepth = Math.max(0, dragDepth - 1)
-  if (dragDepth === 0) dropOverlay.hidden = true
-})
+window.addEventListener('dragenter', event => { event.preventDefault(); dragDepth++; dropOverlay.hidden = false })
+window.addEventListener('dragover', event => { event.preventDefault() })
+window.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (dragDepth === 0) dropOverlay.hidden = true })
 window.addEventListener('drop', event => {
   event.preventDefault()
   dragDepth = 0
@@ -977,8 +1233,8 @@ window.addEventListener('drop', event => {
   if (path) openDropPicker(path)
 })
 
-// Picker buttons
-for (const button of document.querySelectorAll('.pick')) {
+// Directory picker buttons
+for (const button of $$('.pick')) {
   button.addEventListener('click', async () => {
     const target = $(`#${button.dataset.target}`)
     const previous = button.textContent
@@ -1000,7 +1256,7 @@ for (const button of document.querySelectorAll('.pick')) {
   })
 }
 
-// ---------- Detail Dialog & Streaming Logs ----------
+// ---------- Inspector Split-Pane & SSE Streaming Logs ----------
 
 function stopStreaming() {
   if (state.source) { state.source.close(); state.source = null }
@@ -1009,24 +1265,19 @@ function stopStreaming() {
 
 function openDetail(id, view = 'job') {
   stopStreaming()
-  state.detailView = view
   state.selected = id
   state.lines = []
   state.sequence = 0
-  state.level = 'all'
-  state.expanded = false
   state.logPinned = true
-  const job = state.jobs.find(item => item.id === id)
-  $('#detail-dialog').showModal()
-  if (job) renderDetail(job)
-  if (job && (view === 'job' || ['queued', 'running', 'pausing'].includes(job.state))) startStreaming(jobPath(job))
+  setInspectorOpen(true)
+  setInspTab(view === 'orthophoto' ? 'artifacts' : 'overview')
+  const job = state.allJobs.find(item => item.id === id)
+  renderAllJobViews()
+  if (job) {
+    renderDetail(job)
+    startStreaming(jobPath(job))
+  }
 }
-
-$('#detail-dialog').addEventListener('close', () => {
-  state.selected = null
-  stopStreaming()
-  refreshJobs()
-})
 
 function detailFields(entries) {
   const grid = document.createElement('div')
@@ -1039,6 +1290,7 @@ function detailFields(entries) {
     label.textContent = k
     const val = document.createElement('b')
     val.textContent = String(v)
+    val.title = String(v)
     card.append(label, val)
     grid.append(card)
   }
@@ -1060,11 +1312,11 @@ function orthophotoDetails(job) {
       ['Output', image.directory || job.spec.output],
     ])
   }
-  return detailFields([['Status', progressText(job)]])
+  return detailFields([['Output', job.spec.output], ['Status', progressText(job)]])
 }
 
 function reportGrid(r) {
-  const entries = [
+  return detailFields([
     ['Converter', r.converterVersion],
     ['Geometry', r.geometryEncoding],
     ['Texture', r.textureFormat],
@@ -1073,8 +1325,7 @@ function reportGrid(r) {
     ['Triangles', r.triangles],
     ['SRS', r.srs],
     ['Total time', r.elapsedSeconds != null ? `${r.elapsedSeconds} s` : null],
-  ]
-  return detailFields(entries)
+  ])
 }
 
 function gaussianReportGrid(report) {
@@ -1086,9 +1337,8 @@ function gaussianReportGrid(report) {
       ['Scene ID', report.sceneId],
       ['Instances', report.instancesTotal],
       ['Coverage', cov.labeled_ratio != null ? `${(cov.labeled_ratio * 100).toFixed(1)}%` : null],
-      ['Exported Classes', Array.isArray(report.exportSummary?.exported_classes) ? report.exportSummary.exported_classes.join(', ') : null],
-      ['Exported Count', report.exportSummary?.exported_instances],
-      ['Semantic Dir', report.semanticDir],
+      ['Exported', report.exportSummary?.exported_instances],
+      ['Dir', report.semanticDir],
     ])
   }
   if (report.engine === 'mesh' || report.productType === 'mesh-3dtiles') {
@@ -1099,7 +1349,7 @@ function gaussianReportGrid(report) {
       ['Photos', report.photos],
       ['Registered', report.registered],
       ['Triangles', report.mesh?.sourceTriangles ?? report.triangles],
-      ['Tiles', report.glbs ? `${report.glbs} GLB (${report.geometryEncoding})` : null],
+      ['Tiles', report.glbs ? `${report.glbs} GLB` : null],
       ['Total time', report.totalSeconds != null ? `${report.totalSeconds.toFixed(1)}s` : null],
     ])
   }
@@ -1120,7 +1370,7 @@ async function appendSemanticJob(job) {
       body: JSON.stringify({ backend: 'balanced', export: true }),
     })
     applyJob(created)
-    openDetail(created.id)
+    openDetail(created.id, 'job')
     notify(t('msg.semanticSubmitted'))
   } catch (error) {
     notify(error.message, true)
@@ -1143,7 +1393,6 @@ async function loadSemanticDetailSummary(job, slot) {
 
     const card = document.createElement('section')
     card.className = 'semantic-summary-card'
-
     const head = document.createElement('div')
     head.className = 'sem-card-head'
     const title = document.createElement('strong')
@@ -1177,7 +1426,7 @@ async function loadSemanticDetailSummary(job, slot) {
 
     const openStudioBtn = document.createElement('button')
     openStudioBtn.type = 'button'
-    openStudioBtn.className = 'primary'
+    openStudioBtn.className = 'primary-cta'
     openStudioBtn.textContent = t('action.openSemanticStudio')
     openStudioBtn.addEventListener('click', () => {
       const targetId = (isSemanticJob(job) && job.spec?.sourceJobId) ? job.spec.sourceJobId : job.id
@@ -1186,7 +1435,7 @@ async function loadSemanticDetailSummary(job, slot) {
 
     const surveyBtn = document.createElement('button')
     surveyBtn.type = 'button'
-    surveyBtn.className = 'secondary'
+    surveyBtn.className = 'secondary-btn'
     surveyBtn.textContent = t('sem.exportSurveyBtn')
     surveyBtn.addEventListener('click', async () => {
       surveyBtn.disabled = true
@@ -1219,46 +1468,13 @@ async function loadSemanticDetailSummary(job, slot) {
   } catch {}
 }
 
-function logSection(job) {
-  const section = document.createElement('section')
-  section.className = 'log-section'
-  const toolbar = document.createElement('div')
-  toolbar.className = 'log-toolbar'
-  const lvl = document.createElement('select')
-  for (const [val, txt] of [['all', 'All Logs'], ['warn', 'Warnings+'], ['error', 'Errors']]) {
-    lvl.append(new Option(txt, val))
-  }
-  lvl.value = state.level
-  lvl.addEventListener('change', () => { state.level = lvl.value; renderLog() })
-  const copyBtn = linkButton('Copy', () => copyText(state.lines.map(l => l.text).join('\n')))
-  const expandBtn = linkButton(state.expanded ? 'Compact' : 'Expand', () => {
-    state.expanded = !state.expanded
-    renderDetail(state.jobs.find(j => j.id === state.selected))
-  })
-  toolbar.append(lvl, copyBtn, expandBtn)
-  const log = document.createElement('pre')
-  log.id = 'log'
-  log.className = `log${state.expanded ? ' expanded' : ''}`
-  log.addEventListener('scroll', () => {
-    state.logPinned = log.scrollHeight - log.scrollTop - log.clientHeight < 24
-    state.logScrollTop = log.scrollTop
-  })
-  section.append(toolbar, log)
-  return section
-}
-
 function renderDetail(job) {
   $('#detail-kind').textContent = jobKind(job)
-  if (state.detailView === 'orthophoto') {
-    $('#detail-title').textContent = `${t('action.ortho')} · ${taskName(job)}`
-    $('#detail-body').replaceChildren(orthophotoDetails(job))
-    return
-  }
-  const failed = job.state === 'failed'
-  if (failed && !state.expanded) state.expanded = true
+  $('#detail-kind').hidden = false
   $('#detail-title').textContent = taskName(job)
-  const container = $('#detail-body')
-  container.replaceChildren()
+
+  const ov = $('#inspector-overview')
+  ov.replaceChildren()
 
   const status = document.createElement('div')
   status.className = 'detail-state'
@@ -1269,32 +1485,65 @@ function renderDetail(job) {
   time.className = 'time'
   time.textContent = elapsed(job)
   status.append(badge, time, ...jobActions(job))
+  ov.append(status)
 
-  if ((!job.spec.type || (isGaussian(job) && !isSemanticJob(job))) && job.state === 'succeeded') {
-    status.append(linkButton(t('action.preview'), () => openPreview(job.id), 'preview-link'))
-    if (hasLightPreview(job)) status.append(linkButton(t('action.previewLight'), () => openPreview(job.id, true), 'preview-link'))
-    status.append(linkButton(t('action.semantic'), () => appendSemanticJob(job), 'semantic-link'))
-  } else if (isSemanticJob(job) && job.state === 'succeeded' && job.spec?.sourceJobId) {
-    status.append(linkButton(t('action.openSemanticStudio'), () => openPreview(job.spec.sourceJobId, false, '', true), 'semantic-link'))
+  if (job.state === 'succeeded') {
+    const pActs = document.createElement('div')
+    pActs.className = 'insp-primary-actions'
+    if (isPreviewable3D(job)) {
+      const openBtn = document.createElement('button')
+      openBtn.type = 'button'
+      openBtn.className = 'primary-cta'
+      openBtn.textContent = t('insp.openViewport')
+      openBtn.addEventListener('click', () => openPreview(job.id))
+      pActs.append(openBtn)
+      if (hasLightPreview(job)) {
+        const lt = document.createElement('button')
+        lt.type = 'button'
+        lt.className = 'secondary-btn'
+        lt.textContent = t('action.previewLight')
+        lt.addEventListener('click', () => openPreview(job.id, true))
+        pActs.append(lt)
+      }
+      const sem = document.createElement('button')
+      sem.type = 'button'
+      sem.className = 'secondary-btn'
+      sem.textContent = t('action.semantic')
+      sem.addEventListener('click', () => appendSemanticJob(job))
+      pActs.append(sem)
+    } else if (isSemanticJob(job) && job.spec?.sourceJobId) {
+      const openSem = document.createElement('button')
+      openSem.type = 'button'
+      openSem.className = 'primary-cta'
+      openSem.textContent = t('action.openSemanticStudio')
+      openSem.addEventListener('click', () => openPreview(job.spec.sourceJobId, false, '', true))
+      pActs.append(openSem)
+    }
+    if (state.config?.revealAvailable) {
+      const rev = document.createElement('button')
+      rev.type = 'button'
+      rev.className = 'secondary-btn'
+      rev.textContent = t('action.reveal')
+      rev.addEventListener('click', async () => {
+        try { await api(`${jobPath(job)}/reveal`, { method: 'POST' }) }
+        catch (error) { notify(error.message, true) }
+      })
+      pActs.append(rev)
+    }
+    if (pActs.childElementCount > 0) ov.append(pActs)
   }
-  if (state.config?.revealAvailable && job.state === 'succeeded') {
-    status.append(linkButton(t('action.reveal'), async () => {
-      try { await api(`${jobPath(job)}/reveal`, { method: 'POST' }) }
-      catch (error) { notify(error.message, true) }
-    }))
-  }
-  container.append(status)
 
   const bar = document.createElement('div')
-  bar.className = `big-progress${failed ? ' failed' : ''}`
+  bar.className = `big-progress${job.state === 'failed' ? ' failed' : ''}`
   const fill = document.createElement('span')
   fill.style.width = `${percent(job)}%`
   bar.append(fill)
-  if (showJobBar(job)) container.append(bar)
+  if (showJobBar(job)) ov.append(bar)
+
   const caption = document.createElement('div')
   caption.className = 'progress-caption'
   caption.textContent = progressText(job)
-  container.append(caption)
+  ov.append(caption)
 
   const paths = document.createElement('div')
   paths.className = 'detail-paths'
@@ -1308,31 +1557,48 @@ function renderDetail(job) {
     item.append(tag, code)
     paths.append(item)
   }
-  container.append(paths)
+  ov.append(paths)
 
   if (job.error) {
     const err = document.createElement('p')
     err.className = 'error-text'
     err.textContent = job.error
-    container.append(err)
+    ov.append(err)
   }
 
   if (job.state === 'succeeded' && job.report) {
     const r = job.report
-    container.append(isGaussian(job) ? gaussianReportGrid(r) : isVideo(job) ? detailFields([
+    ov.append(isGaussian(job) ? gaussianReportGrid(r) : isVideo(job) ? detailFields([
       ['Frames', r.count], ['Dimensions', `${r.width} × ${r.height}`], ['Positioned', r.positioned],
     ]) : isPhoto(job) ? detailFields([
       ['Total', r.summary?.total], ['Compensated', r.summary?.compensated], ['Photos', r.photos], ['POS CSV', r.posCsvPath],
     ]) : reportGrid(r))
   }
-  if (job.state === 'succeeded' && (!job.spec.type || isGaussian(job))) {
+  const hasSemantic = Boolean(isSemanticJob(job) || job.spec?.semanticAnalysis || job.report?.semantic?.instancesTotal != null)
+  if (job.state === 'succeeded' && hasSemantic) {
     const semSlot = document.createElement('div')
-    container.append(semSlot)
+    ov.append(semSlot)
     loadSemanticDetailSummary(job, semSlot)
   }
-  container.append(logSection(job))
+
+  // Artifacts tab
+  const art = $('#inspector-artifacts')
+  art.replaceChildren(orthophotoDetails(job))
+  syncInspectorTabVisibility()
   renderLog()
 }
+
+// Console tab controls
+const logEl = $('#log')
+logEl?.addEventListener('scroll', () => {
+  state.logPinned = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 24
+  state.logScrollTop = logEl.scrollTop
+})
+$('#log-level')?.addEventListener('change', event => {
+  state.level = event.target.value
+  renderLog()
+})
+$('#log-copy')?.addEventListener('click', () => copyText(state.lines.map(l => l.text).join('\n')))
 
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); notify(t('msg.copied')) }
@@ -1341,32 +1607,33 @@ async function copyText(text) {
 
 const levelMinimum = { all: 0, warn: 2, error: 3 }
 const levelOrder = { debug: 0, info: 1, warn: 2, error: 3 }
-function visibleLines() {
-  const filtered = state.lines.filter(line => (levelOrder[line.level] ?? 1) >= levelMinimum[state.level])
-  return state.expanded ? filtered : filtered.slice(-8)
-}
 function renderLog() {
-  const log = $('#log')
-  if (!log) return
-  log.replaceChildren()
-  for (const line of visibleLines()) {
+  if (!logEl) return
+  const filtered = state.lines.filter(line => (levelOrder[line.level] ?? 1) >= levelMinimum[state.level])
+  if (filtered.length === 0) {
+    logEl.textContent = t('insp.noLogs')
+    return
+  }
+  logEl.replaceChildren(...filtered.map(line => {
     const row = document.createElement('span')
     row.className = line.level
     const time = document.createElement('span')
     time.className = 'ts'
     time.textContent = new Date(line.at).toLocaleTimeString(localeCode(), { hour12: false })
     row.append(time, document.createTextNode(line.text + '\n'))
-    log.append(row)
-  }
-  log.scrollTop = state.logPinned ? log.scrollHeight : state.logScrollTop
+    return row
+  }))
+  logEl.scrollTop = state.logPinned ? logEl.scrollHeight : state.logScrollTop
 }
+
 function pushLine(line) {
   if (line.seq <= state.sequence) return
   state.lines.push(line)
   if (state.lines.length > 20000) state.lines.splice(0, 5000)
   state.sequence = Math.max(state.sequence, line.seq)
-  renderLog()
+  if (state.inspTab === 'console') renderLog()
 }
+
 function startStreaming(path) {
   if (typeof EventSource !== 'function') { startPolling(path); return }
   const source = new EventSource(withToken(`${path}/events?after=0`))
@@ -1383,6 +1650,7 @@ function startStreaming(path) {
   source.addEventListener('progress', event => applyJob(JSON.parse(event.data).job))
   source.onerror = () => { stopStreaming(); startPolling(path) }
 }
+
 function startPolling(path) {
   let failures = 0
   state.fallbackTimer = setInterval(async () => {
@@ -1469,92 +1737,25 @@ $('#cleanup-confirm').addEventListener('click', async () => {
 
 const loadCertificateSettings = setupCertificateSettings({ api, withToken, refreshDoctor: loadDoctor })
 
-function syncUnavailableNotice(view) {
-  const unavailable = $('#gaussian-unavailable')
-  if (view === 'mesh') {
-    const ready = hasMeshEngine(state.config)
-    unavailable.hidden = Boolean(ready || state.config?.gaussianRuntimeAvailable)
-    unavailable.textContent = state.config?.gaussianMeshError || state.config?.gaussianError || ''
-  } else if (view === 'gaussian') {
-    const ready = hasGaussianOnlyEngine(state.config)
-    unavailable.hidden = Boolean(ready || state.config?.gaussianRuntimeAvailable)
-    unavailable.textContent = state.config?.gaussianError || ''
-  } else {
-    unavailable.hidden = true
-  }
-}
-
 const gaussianRuntime = setupGaussianRuntime({
   api,
   notify,
   getConfig: () => state.config,
   async onConfigUpdated() {
     state.config = await api('/api/config')
-    if (state.view === 'mesh' || state.view === 'gaussian') {
-      const tool = tools[state.view]
-      $('#add').disabled = !tool.available(state.config)
-      syncUnavailableNotice(state.view)
-      renderJobs()
-    }
+    syncEngineDot()
+    syncUnavailableNotice()
+    if (state.pipeline === 'mesh') prepareMeshForm()
+    if (state.pipeline === 'gaussian') prepareGaussianForm()
   },
 })
 
-function syncViewLabels() {
-  const tool = tools[state.view]
-  $('#tasks-title').textContent = tool ? t(tool.titleKey) : t('header.view.tasks')
-  $('#list-label').textContent = state.view === 'mesh'
-    ? t('header.list.mesh')
-    : state.view === 'gaussian'
-      ? t('header.list.gaussian')
-      : t('header.list.tasks')
-  $('#add').hidden = !tool
-  if (tool) {
-    $('#add').disabled = !tool.available(state.config)
-    $('#add-label').textContent = t(tool.createKey)
-  }
+function syncEngineDot() {
+  const dot = $('#sidebar-engine-dot')
+  if (!dot) return
+  const ready = Boolean(state.config?.sidecar?.available || state.config?.gaussianAvailable)
+  dot.className = `status-dot ${ready ? 'ok' : 'idle'}`
 }
-
-function showView(view) {
-  state.view = view
-  for (const item of document.querySelectorAll('.rail-item')) {
-    const active = item.dataset.view === view
-    item.classList.toggle('active', active)
-    if (active) item.setAttribute('aria-current', 'page')
-    else item.removeAttribute('aria-current')
-  }
-  $('#view-tasks').hidden = view === 'settings'
-  $('#view-settings').hidden = view !== 'settings'
-  if ($('#bento-dock')) $('#bento-dock').hidden = view !== 'tasks'
-  if (view === 'settings') {
-    gaussianRuntime.hide()
-    loadDoctor()
-    loadCertificateSettings()
-    loadRetention()
-    return
-  }
-  syncViewLabels()
-  syncUnavailableNotice(view)
-  gaussianRuntime.syncView(view)
-  state.search = $('#search').value = ''
-  state.jobs = []
-  renderJobs()
-  return refreshJobs()
-}
-
-for (const button of document.querySelectorAll('.rail-item')) {
-  button.addEventListener('click', () => {
-    const target = button.dataset.view
-    if (target === 'video-frames') { openVideo(); return }
-    if (target === 'photo-params') { openPhotos(); return }
-    if (target === 'conversions') { openNewJob(); return }
-    showView(target)
-  })
-}
-
-window.addEventListener('hashchange', () => {
-  const next = resolveViewFromHash(location.hash)
-  if (next !== state.view) showView(next)
-})
 
 function formatUpdaterStatus(updater) {
   if (!updater) return state.config?.updaterAvailable ? 'Enabled' : 'Disabled'
@@ -1566,16 +1767,9 @@ function formatUpdaterStatus(updater) {
 function syncUpdaterUI(updaterInfo) {
   const available = Boolean(state.config?.updaterAvailable)
   if ($('#check-updates')) $('#check-updates').hidden = !available
-  if ($('#sidebar-update')) $('#sidebar-update').hidden = !available
+  if ($('#sidebar-update')) $('#sidebar-update').hidden = !(available && updaterInfo?.availableVersion)
   const tag = $('#sidebar-update-tag')
-  if (tag) {
-    if (available && updaterInfo?.availableVersion) {
-      tag.textContent = 'v' + updaterInfo.availableVersion
-      tag.hidden = false
-    } else {
-      tag.hidden = true
-    }
-  }
+  if (tag && available && updaterInfo?.availableVersion) tag.textContent = 'v' + updaterInfo.availableVersion
 }
 
 async function triggerUpdateCheck() {
@@ -1605,7 +1799,6 @@ async function loadDoctor() {
       ['Writable', String(Boolean(report.dataDirWritable))],
     ]
     syncUpdaterUI(report.updater)
-    container.className = 'doctor settings-panel doctor-kv-grid'
     container.replaceChildren(...rows.map(([key, value]) => {
       const card = document.createElement('div')
       card.className = 'detail-kv'
@@ -1625,13 +1818,32 @@ async function loadDoctor() {
   }
 }
 
-// ---------- Bootstrap & Reactive Re-render ----------
+// ---------- Keyboard Shortcuts & Dialog Closers ----------
 
-for (const button of document.querySelectorAll('[data-close]')) {
-  button.addEventListener('click', () => $(`#${button.dataset.close}`).close())
+window.addEventListener('keydown', event => {
+  const mod = event.metaKey || event.ctrlKey
+  if (!mod) return
+  const k = event.key.toLowerCase()
+  if (k === 'b') { event.preventDefault(); setSidebarCollapsed(!state.sidebarCollapsed) }
+  else if (k === 'i') { event.preventDefault(); setInspectorOpen(!state.inspectorOpen) }
+  else if (k === 'k') { event.preventDefault(); if (state.sidebarCollapsed) setSidebarCollapsed(false); $('#search')?.focus() }
+  else if (k === 'n') { event.preventDefault(); $('#add')?.click() }
+  else if (k === '1') { event.preventDefault(); switchWorkspaceTab('studio') }
+  else if (k === '2') { event.preventDefault(); switchWorkspaceTab('viewport') }
+  else if (k === '3') { event.preventDefault(); switchWorkspaceTab('runs') }
+  else if (k === '4') { event.preventDefault(); switchWorkspaceTab('runtime') }
+  else if (k === '5') { event.preventDefault(); switchWorkspaceTab('settings') }
+})
+
+for (const button of $$('[data-close]')) {
+  button.addEventListener('click', () => $(`#${button.dataset.close}`)?.close())
 }
-$('#search').addEventListener('input', event => { state.search = event.target.value; renderJobs() })
-$('#refresh').addEventListener('click', () => refreshJobs())
+$('#search')?.addEventListener('input', event => {
+  state.search = event.target.value
+  renderSidebarThreads()
+  renderRunsTable()
+})
+$('#refresh')?.addEventListener('click', () => refreshJobs())
 
 function rememberDefaults(body) {
   localStorage.setItem('osgb-tiles-input', body.input)
@@ -1646,12 +1858,12 @@ function rememberDefaults(body) {
 onPrefsChange(() => {
   applyI18n()
   syncPrefButtons()
-  syncViewLabels()
-  renderJobs()
-  gaussianRuntime.syncView(state.view)
-  if (state.view === 'settings') loadDoctor()
+  renderAllJobViews()
+  syncUnavailableNotice()
+  if (state.wsTab === 'runtime') gaussianRuntime.open()
+  if (state.wsTab === 'settings') loadDoctor()
   if (state.selected) {
-    const job = state.jobs.find(item => item.id === state.selected)
+    const job = state.allJobs.find(item => item.id === state.selected)
     if (job) renderDetail(job)
   }
 })
@@ -1659,7 +1871,7 @@ onPrefsChange(() => {
 async function bootstrap() {
   for (const key of ['input', 'output', 'threads', 'geometry', 'memoryBudgetMiB', 'srs', 'origin']) {
     const value = localStorage.getItem(`osgb-tiles-${key}`)
-    if (value) $(`#${key}`).value = value
+    if (value && $(`#${key}`)) $(`#${key}`).value = value
   }
   try {
     state.config = await api('/api/config')
@@ -1669,10 +1881,9 @@ async function bootstrap() {
       if (!Number($('#memoryBudgetMiB').value)) $('#memoryBudgetMiB').value = defaults.memoryBudgetMiB
     }
     $('#video-pick').hidden = !(state.config.videoPickerAvailable && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname))
-    if (state.config.version && $('#app-version')) {
-      $('#app-version').textContent = 'v' + state.config.version
-    }
+    if (state.config.version && $('#app-version')) $('#app-version').textContent = 'v' + state.config.version
     syncUpdaterUI(state.config.updater)
+    syncEngineDot()
     if ($('#open-logs')) {
       $('#open-logs').hidden = !state.config.openLogsAvailable
       if (state.config.openLogsAvailable) $('#open-logs').addEventListener('click', openLogsDirectory)
@@ -1694,21 +1905,24 @@ async function bootstrap() {
     $('#generatePreview').disabled = sidecar.available && !sidecar.preview
     if ($('#generatePreview').disabled) $('#generatePreview').checked = false
     if (state.config.pickerAvailable) {
-      for (const button of document.querySelectorAll('.pick')) button.hidden = false
+      for (const button of $$('.pick')) button.hidden = false
     }
   } catch (error) {
     notify(error.message, true)
     return
   }
-  await showView(state.view)
+
+  switchPipeline(state.pipeline)
+  switchWorkspaceTab(state.wsTab)
+  await refreshJobs()
+
+  setInterval(() => { if (!document.hidden) refreshJobs() }, 4000)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshJobs() })
   setInterval(() => {
-    if (!document.hidden) refreshJobs()
-  }, 4000)
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) refreshJobs()
-  })
-  setInterval(() => {
-    if (!document.hidden && state.jobs.some(job => ['running', 'pausing'].includes(job.state))) updateElapsedCells()
+    if (!document.hidden && state.allJobs.some(job => ['running', 'pausing'].includes(job.state))) {
+      updateElapsedCells()
+      renderSidebarThreads()
+    }
   }, 1000)
 }
 

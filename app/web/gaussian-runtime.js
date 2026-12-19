@@ -14,11 +14,11 @@ function formatBytes(bytes) {
 
 function sourceLabel(comp) {
   if (!comp) return ''
-  if (comp.envOverride) return '环境变量覆盖'
+  if (comp.envOverride) return t('gr.srcEnv')
   switch (comp.source) {
-    case 'managed': return '景构数据目录'
-    case 'settings': return '自定义路径'
-    case 'bundled': return '随包内置'
+    case 'managed': return t('gr.srcManaged')
+    case 'settings': return t('gr.srcSettings')
+    case 'bundled': return t('gr.srcBundled')
     default: return ''
   }
 }
@@ -27,15 +27,15 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
   const $ = selector => document.querySelector(selector)
   const panel = $('#gaussian-runtime-panel')
   const toggleBtn = $('#gaussian-runtime-toggle')
-  if (!panel || !toggleBtn) {
-    return { syncView() {}, open() {}, hide() {} }
+  if (!panel) {
+    return { syncView() {}, open() {}, hide() {}, setFilter() {} }
   }
 
   let status = null
   let pollTimer = null
-  let manualOpen = false
+  let manualOpen = true
   let visible = false
-  let currentMode = 'mesh'
+  let currentMode = 'all'
   let lastActive = false
 
   const STEP_MARKS = ['①', '②', '③', '④', '⑤', '⑥', '⑦']
@@ -44,14 +44,15 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
     if (!st) return false
     const engines = st.engines || []
     if (currentMode === 'mesh') return engines.includes('mesh')
-    return engines.some(k => k !== 'mesh')
+    if (currentMode === 'gaussian') return engines.some(k => k !== 'mesh')
+    return engines.length > 0
   }
 
   function applyModeRows() {
     let stepIndex = 0
     for (const row of panel.querySelectorAll('.gr-row[data-gr-modes]')) {
       const modes = (row.dataset.grModes || '').split(/\s+/).filter(Boolean)
-      const show = modes.includes(currentMode)
+      const show = currentMode === 'all' || modes.includes(currentMode)
       row.hidden = !show
       if (show) {
         const mark = row.querySelector('.gr-step')
@@ -131,24 +132,18 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
     const summaryBadge = $('#gr-summary-badge')
     if (summaryBadge) {
       summaryBadge.classList.remove('ok', 'bad')
+      const names = { mesh: 'Mesh', openmvs: 'OpenMVS', cuda: 'CUDA', brush: 'Brush', semantic: 'Semantic' }
       if (currentMode === 'mesh') {
-        if (ready) {
-          summaryBadge.textContent = '已就绪 · 实景网格 Mesh'
-          summaryBadge.classList.add('ok')
-        } else {
-          summaryBadge.textContent = '待配置实景网格组件'
-          summaryBadge.classList.add('bad')
-        }
-      } else {
-        const names = { openmvs: '多视深度 + Brush', cuda: 'CUDA 高斯', brush: 'Brush 兼容' }
+        summaryBadge.textContent = ready ? t('gr.summaryMeshOk') : t('gr.summaryMeshWait')
+        summaryBadge.classList.add(ready ? 'ok' : 'bad')
+      } else if (currentMode === 'gaussian') {
         const list = (status.engines || []).filter(k => k !== 'mesh').map(k => names[k] || k).join(' / ')
-        if (ready) {
-          summaryBadge.textContent = list ? `已就绪 · ${list}` : '已就绪'
-          summaryBadge.classList.add('ok')
-        } else {
-          summaryBadge.textContent = '待配置高斯组件'
-          summaryBadge.classList.add('bad')
-        }
+        summaryBadge.textContent = ready ? (list ? t('gr.summaryGsOk', { list }) : t('gr.summaryGsReady')) : t('gr.summaryGsWait')
+        summaryBadge.classList.add(ready ? 'ok' : 'bad')
+      } else {
+        const list = (status.engines || []).map(k => names[k] || k).join(' · ')
+        summaryBadge.textContent = list ? t('gr.summaryAllOk', { list }) : t('gr.summaryAllWait')
+        summaryBadge.classList.add(ready ? 'ok' : 'bad')
       }
     }
 
@@ -156,11 +151,11 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
     if (dirEl) {
       if (status.runtimeDir) {
         const tag = status.runtimeDirEnvOverride
-          ? '环境变量覆盖'
+          ? t('gr.dirEnv')
           : status.settings?.runtimeDir
-            ? '自定义目录 · 配置仍保存在应用数据目录'
-            : '默认目录 · 独立于程序安装目录，自动升级不会被覆盖'
-        dirEl.textContent = `组件存放目录（${tag}）：${status.runtimeDir}`
+            ? t('gr.dirCustom')
+            : t('gr.dirDefault')
+        dirEl.textContent = t('gr.dirLabel', { tag, dir: status.runtimeDir })
       } else {
         dirEl.textContent = ''
       }
@@ -172,22 +167,15 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
 
     const notesEl = $('#gr-engine-notes')
     const notes = []
-    if (currentMode === 'mesh') {
-      if (status.meshDetail) {
-        notes.push({ kind: 'warn', text: `实景网格（Mesh 3D Tiles）：${status.meshDetail}` })
-      } else if (!ready && status.error) {
-        notes.push({ kind: 'error', text: `不可用原因：${status.error}` })
-      }
-    } else {
-      if (status.cudaDetail) {
-        notes.push({ kind: 'warn', text: `CUDA 高斯引擎：${status.cudaDetail}` })
-      }
-      if (status.mvsDetail) {
-        notes.push({ kind: 'warn', text: `多视深度 (MVS)：${status.mvsDetail}` })
-      }
-      if (!ready && status.error) {
-        notes.push({ kind: 'error', text: `不可用原因：${status.error}` })
-      }
+    if (currentMode === 'mesh' || currentMode === 'all') {
+      if (status.meshDetail) notes.push({ kind: 'warn', text: t('gr.noteMesh', { detail: status.meshDetail }) })
+    }
+    if (currentMode === 'gaussian' || currentMode === 'all') {
+      if (status.cudaDetail) notes.push({ kind: 'warn', text: t('gr.noteCuda', { detail: status.cudaDetail }) })
+      if (status.mvsDetail) notes.push({ kind: 'warn', text: t('gr.noteMvs', { detail: status.mvsDetail }) })
+    }
+    if (!ready && status.error) {
+      notes.push({ kind: 'error', text: t('gr.noteUnavailable', { err: status.error }) })
     }
     notesEl.hidden = notes.length === 0
     if (notes.length > 0) {
@@ -213,8 +201,8 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
     setBadge($('#gr-py-badge'), status.python?.ready, status.python?.envOverride, false)
     $('#gr-py-detail').textContent = [
       status.python?.detail || '',
-      status.python?.path ? `路径：${status.python.path}` : '',
-      sourceLabel(status.python) ? `来源：${sourceLabel(status.python)}` : '',
+      status.python?.path ? `${t('gr.pathPrefix')}: ${status.python.path}` : '',
+      sourceLabel(status.python) ? `${t('gr.srcPrefix')}: ${sourceLabel(status.python)}` : '',
     ].filter(Boolean).join(' · ')
 
     const sysSelect = $('#gr-sys-python')
@@ -223,7 +211,7 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
     const prevVal = sysSelect.value
     if (pythons.length > 0) {
       sysSelect.replaceChildren(...pythons.map(item =>
-        new Option(`本机 Python ${item.version} (${item.path})`, item.path)
+        new Option(t('gr.sysPyOption', { ver: item.version, path: item.path }), item.path)
       ))
       if (prevVal && pythons.some(item => item.path === prevVal)) sysSelect.value = prevVal
       sysSelect.hidden = false
@@ -243,8 +231,8 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
     setBadge($('#gr-brush-badge'), status.brush?.ready, status.brush?.envOverride, false)
     $('#gr-brush-detail').textContent = [
       status.brush?.detail || '',
-      status.brush?.path ? `路径：${status.brush.path}` : '',
-      sourceLabel(status.brush) ? `来源：${sourceLabel(status.brush)}` : '',
+      status.brush?.path ? `${t('gr.pathPrefix')}: ${status.brush.path}` : '',
+      sourceLabel(status.brush) ? `${t('gr.srcPrefix')}: ${sourceLabel(status.brush)}` : '',
     ].filter(Boolean).join(' · ')
     $('#gr-brush-download').disabled = busy || !status.brush?.downloadUrl
     $('#gr-brush-import').disabled = busy
@@ -252,11 +240,11 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
 
     // 3. COLMAP CUDA component
     setBadge($('#gr-colmap-badge'), status.colmap?.ready, status.colmap?.envOverride, true)
-    const orbitNote = status.orbit?.ready ? '环绕可见性库已内置' : '缺少 orbit_visibility 动态库'
+    const orbitNote = status.orbit?.ready ? t('gr.orbitReady') : t('gr.orbitMissing')
     $('#gr-colmap-detail').textContent = [
       status.colmap?.detail || '',
-      status.colmap?.path ? `路径：${status.colmap.path}` : '',
-      sourceLabel(status.colmap) ? `来源：${sourceLabel(status.colmap)}` : '',
+      status.colmap?.path ? `${t('gr.pathPrefix')}: ${status.colmap.path}` : '',
+      sourceLabel(status.colmap) ? `${t('gr.srcPrefix')}: ${sourceLabel(status.colmap)}` : '',
       orbitNote,
     ].filter(Boolean).join(' · ')
     $('#gr-colmap-download').hidden = !win
@@ -268,8 +256,8 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
     setBadge($('#gr-openmvs-badge'), status.openmvs?.ready, status.openmvs?.envOverride, false)
     $('#gr-openmvs-detail').textContent = [
       status.openmvs?.detail || '',
-      status.openmvs?.path ? `目录：${status.openmvs.path}` : '',
-      sourceLabel(status.openmvs) ? `来源：${sourceLabel(status.openmvs)}` : '',
+      status.openmvs?.path ? `${t('gr.dirPrefix')}: ${status.openmvs.path}` : '',
+      sourceLabel(status.openmvs) ? `${t('gr.srcPrefix')}: ${sourceLabel(status.openmvs)}` : '',
     ].filter(Boolean).join(' · ')
     $('#gr-openmvs-download').disabled = busy || !status.openmvs?.downloadUrl
     $('#gr-openmvs-import').disabled = busy
@@ -277,11 +265,11 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
 
     // 5. texrecon component (BSD-3 multi-atlas texturer)
     setBadge($('#gr-texrecon-badge'), status.texrecon?.ready, status.texrecon?.envOverride, true)
-    const polishNote = status.meshPolish?.ready ? '墙面双边平直滤波已内置' : ''
+    const polishNote = status.meshPolish?.ready ? t('gr.polishReady') : ''
     $('#gr-texrecon-detail').textContent = [
       status.texrecon?.detail || '',
-      status.texrecon?.path ? `路径：${status.texrecon.path}` : '',
-      sourceLabel(status.texrecon) ? `来源：${sourceLabel(status.texrecon)}` : '',
+      status.texrecon?.path ? `${t('gr.pathPrefix')}: ${status.texrecon.path}` : '',
+      sourceLabel(status.texrecon) ? `${t('gr.srcPrefix')}: ${sourceLabel(status.texrecon)}` : '',
       polishNote,
     ].filter(Boolean).join(' · ')
     $('#gr-texrecon-import').disabled = busy
@@ -291,8 +279,8 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
     setBadge($('#gr-cuda-badge'), status.cuda?.ready, status.cuda?.envOverride, true)
     $('#gr-cuda-detail').textContent = [
       status.cuda?.detail || '',
-      status.cuda?.path ? `Python：${status.cuda.path}` : '',
-      sourceLabel(status.cuda) ? `来源：${sourceLabel(status.cuda)}` : '',
+      status.cuda?.path ? `Python: ${status.cuda.path}` : '',
+      sourceLabel(status.cuda) ? `${t('gr.srcPrefix')}: ${sourceLabel(status.cuda)}` : '',
     ].filter(Boolean).join(' · ')
     $('#gr-cuda-install').disabled = busy || !status.python?.ready
     $('#gr-cuda-import').disabled = busy || !status.python?.ready
@@ -301,12 +289,12 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
     if ($('#gr-semantic-badge')) {
       setBadge($('#gr-semantic-badge'), status.semantic?.ready, status.semantic?.envOverride, true)
       const isNativeSem = status.semantic?.source === 'native' || (status.semantic?.path || '').includes('jinggou-semantic')
-      const modelsHint = status.semantic?.modelsDir ? `模型目录：${status.semantic.modelsDir}` : ''
+      const modelsHint = status.semantic?.modelsDir ? `${t('gr.modelsPrefix')}: ${status.semantic.modelsDir}` : ''
       $('#gr-semantic-detail').textContent = [
-        status.semantic?.detail || '内置原生 C++20 引擎，导入静态航拍模型包即可本地离线运行（无需 Python）。',
+        status.semantic?.detail || t('gr.semDefaultDetail'),
         modelsHint,
-        status.semantic?.path ? `${isNativeSem ? '原生引擎' : 'Python'}：${status.semantic.path}` : '',
-        status.semantic?.source === 'native' ? '零 Python 原生加速' : status.semantic?.source === 'workspace' ? '来源：工作区 venv-semantic' : sourceLabel(status.semantic) ? `来源：${sourceLabel(status.semantic)}` : '',
+        status.semantic?.path ? `${isNativeSem ? t('gr.nativePrefix') : 'Python'}: ${status.semantic.path}` : '',
+        status.semantic?.source === 'native' ? t('gr.srcNative') : status.semantic?.source === 'workspace' ? t('gr.srcWorkspace') : sourceLabel(status.semantic) ? `${t('gr.srcPrefix')}: ${sourceLabel(status.semantic)}` : '',
       ].filter(Boolean).join(' · ')
       if ($('#gr-semantic-models-import')) $('#gr-semantic-models-import').disabled = busy
       if ($('#gr-semantic-models-pick')) $('#gr-semantic-models-pick').disabled = busy
@@ -347,8 +335,8 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
         ? (task.totalBytes > 0 ? `${formatBytes(task.downloadedBytes)} / ${formatBytes(task.totalBytes)}` : formatBytes(task.downloadedBytes))
         : ''
       $('#gr-task-title').textContent = task.error
-        ? `安装失败：${task.error}`
-        : [task.message || '处理中…', bytesText, pct > 0 ? `${pct}%` : ''].filter(Boolean).join(' · ')
+        ? t('gr.taskFailed', { err: task.error })
+        : [task.message || t('gr.taskWorking'), bytesText, pct > 0 ? `${pct}%` : ''].filter(Boolean).join(' · ')
       $('#gr-task-title').className = task.error ? 'gr-task-title error' : task.done ? 'gr-task-title ok' : 'gr-task-title'
       const barWrap = $('#gr-task-bar-wrap')
       barWrap.hidden = !task.active
@@ -363,9 +351,9 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
       }
     }
 
-    // Refresh panel visibility & header button label
-    toggleBtn.textContent = ready ? '引擎管理' : '配置引擎'
-    panel.hidden = !visible || (!manualOpen && ready && !busy)
+    // Panel stays open inside the dedicated Runtime workspace tab.
+    if (toggleBtn) toggleBtn.textContent = ready ? t('gr.toggleReady') : t('gr.toggleSetup')
+    panel.hidden = !visible || (!manualOpen && currentMode !== 'all')
   }
 
   async function loadStatus(refreshMainConfig = false) {
@@ -383,12 +371,12 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
       if (finishedNow || refreshMainConfig) {
         await onConfigUpdated()
         if (finishedNow && next.task?.done) {
-          notify(next.task.message || '照片建模组件安装完成')
+          notify(next.task.message || t('gr.notifyDone'))
         }
       }
     } catch (error) {
       stopPoll()
-      if (visible) notify('读取照片建模引擎状态失败：' + error.message, true)
+      if (visible) notify(t('gr.notifyLoadErr', { err: error.message }), true)
     }
   }
 
@@ -409,11 +397,13 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
   }
 
   // Event bindings
-  toggleBtn.addEventListener('click', () => {
-    manualOpen = panel.hidden
-    panel.hidden = !manualOpen
-    if (manualOpen) loadStatus(false)
-  })
+  if (toggleBtn) {
+    toggleBtn.addEventListener('click', () => {
+      manualOpen = true
+      panel.hidden = false
+      loadStatus(false)
+    })
+  }
 
   $('#gr-pip-mirror').addEventListener('change', () => {
     $('#gr-pip-mirror').dataset.touched = '1'
@@ -434,15 +424,15 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
       })
       render()
       await onConfigUpdated()
-      notify(nextDir ? `组件存放目录已切换至：${status.runtimeDir}` : '已恢复默认组件存放目录')
+      notify(nextDir ? t('gr.notifyDirSet', { dir: status.runtimeDir }) : t('gr.notifyDirReset'))
     } catch (error) {
-      notify('切换组件存放目录失败：' + error.message, true)
+      notify(t('gr.notifyDirErr', { err: error.message }), true)
     }
   }
 
   $('#gr-dir-pick').addEventListener('click', async () => {
     try {
-      const path = await pickOrPromptDirectory('选择照片建模组件存放目录（例如 D:\\uavtools-gaussian）', status?.runtimeDir || 'D:\\uavtools-gaussian')
+      const path = await pickOrPromptDirectory('选择照片建模组件存放目录（例如 D:\\jinggou-engines）', status?.runtimeDir || 'D:\\jinggou-engines')
       if (!path) return
       await saveRuntimeDir(path)
     } catch (error) { notify(error.message, true) }
@@ -457,7 +447,7 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
       status = await api('/api/gaussian/runtime/probe', { method: 'POST', headers })
       render()
       await onConfigUpdated()
-      notify(modeReady(status) ? `${currentMode === 'mesh' ? '实景网格' : '高斯泼溅'}引擎已就绪` : '已完成重新检测')
+      notify(modeReady(status) ? t('gr.notifyProbedOk') : t('gr.notifyProbed'))
     } catch (error) {
       notify(error.message, true)
     }
@@ -553,7 +543,7 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
 
   $('#gr-openmvs-pick').addEventListener('click', async () => {
     try {
-      const path = await pickOrPromptDirectory('选择已有 OpenMVS 目录（含 DensifyPointCloud / ReconstructMesh）', 'D:\\uavtools-gaussian\\openmvs')
+      const path = await pickOrPromptDirectory('选择已有 OpenMVS 目录（含 DensifyPointCloud / ReconstructMesh）', 'D:\\jinggou-engines\\openmvs')
       if (!path) return
       await triggerInstall({ component: 'openmvs', mode: 'use-existing', path })
     } catch (error) { notify(error.message, true) }
@@ -569,7 +559,7 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
 
   $('#gr-texrecon-pick').addEventListener('click', async () => {
     try {
-      const path = await pickOrPromptFile('选择已有 texrecon.exe', ['exe'], 'D:\\uavtools-gaussian\\texrecon\\texrecon.exe')
+      const path = await pickOrPromptFile('选择已有 texrecon.exe', ['exe'], 'D:\\jinggou-engines\\texrecon\\texrecon.exe')
       if (!path) return
       await triggerInstall({ component: 'texrecon', mode: 'use-existing', path })
     } catch (error) { notify(error.message, true) }
@@ -660,38 +650,45 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
       })
       render()
       await onConfigUpdated()
-      notify('已保存照片建模高级配置并重新检测')
+      notify(t('gr.notifySaved'))
     } catch (error) {
-      notify('保存配置失败：' + error.message, true)
+      notify(t('gr.notifySaveErr', { err: error.message }), true)
     }
   })
 
   return {
     async syncView(view) {
-      const isModelingView = (view === 'mesh' || view === 'gaussian') && Boolean(getConfig()?.gaussianRuntimeAvailable)
-      const switchedMode = isModelingView && currentMode !== view
-      visible = isModelingView
-      toggleBtn.hidden = !isModelingView
-      if (!isModelingView) {
+      const isRuntimeView = view === 'runtime' || view === 'mesh' || view === 'gaussian'
+      const avail = Boolean(getConfig()?.gaussianRuntimeAvailable)
+      visible = isRuntimeView && avail
+      if (toggleBtn) toggleBtn.hidden = !avail
+      if (!visible) {
         panel.hidden = true
         stopPoll()
         return
       }
-      currentMode = view
-      if (switchedMode && !status?.task?.active) {
-        manualOpen = false
+      if (view === 'mesh' || view === 'gaussian') {
+        currentMode = view
       }
+      manualOpen = true
       applyModeRows()
-      const engines = getConfig()?.gaussianEngines || []
-      const cfgReady = view === 'mesh' ? engines.includes('mesh') : engines.some(k => k !== 'mesh')
-      if (!getConfig()?.gaussianAvailable || !cfgReady) {
-        manualOpen = true
-      }
       await loadStatus(false)
+    },
+    setFilter(mode) {
+      if (!['all', 'mesh', 'gaussian'].includes(mode)) return
+      currentMode = mode
+      applyModeRows()
+      if (status) render()
+    },
+    open() {
+      manualOpen = true
+      visible = true
+      panel.hidden = false
+      applyModeRows()
+      return loadStatus(false)
     },
     hide() {
       visible = false
-      toggleBtn.hidden = true
       panel.hidden = true
       stopPoll()
     },

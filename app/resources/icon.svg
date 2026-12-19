@@ -1,28 +1,149 @@
-<svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="bg" x1="0.2" y1="0" x2="0.8" y2="1">
-      <stop offset="0" stop-color="#22282c"/><stop offset="0.55" stop-color="#161a1d"/><stop offset="1" stop-color="#0d1012"/>
+    <!-- Squircle body & studio lighting -->
+    <linearGradient id="sq-bg" x1="0.18" y1="0.05" x2="0.82" y2="0.98">
+      <stop offset="0%" stop-color="#2a2d35"/>
+      <stop offset="48%" stop-color="#17191f"/>
+      <stop offset="100%" stop-color="#0b0c0f"/>
     </linearGradient>
-    <linearGradient id="top" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#4adcf0"/><stop offset="1" stop-color="#00b1cc"/>
+    <radialGradient id="sq-glow" cx="50%" cy="22%" r="64%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="55%" stop-color="#94a3b8" stop-opacity="0.03"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="core-ambient" cx="50%" cy="67%" r="28%">
+      <stop offset="0%" stop-color="#2dd4bf" stop-opacity="0.28"/>
+      <stop offset="55%" stop-color="#38bdf8" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sq-rim" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.34"/>
+      <stop offset="42%" stop-color="#cbd5e1" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.55"/>
     </linearGradient>
-    <linearGradient id="left" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0a90a6"/><stop offset="1" stop-color="#066c7c"/>
+
+    <!-- Brushed platinum-alabaster top faces -->
+    <linearGradient id="top-hi" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="60%" stop-color="#e9edf5"/>
+      <stop offset="100%" stop-color="#cfd6e3"/>
     </linearGradient>
-    <linearGradient id="right" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0aa0b8"/><stop offset="1" stop-color="#04525d"/>
+    <linearGradient id="top-base" x1="0" y1="0" x2="0.95" y2="1">
+      <stop offset="0%" stop-color="#cfd6e3"/>
+      <stop offset="55%" stop-color="#a8b2c4"/>
+      <stop offset="100%" stop-color="#8792a6"/>
     </linearGradient>
+
+    <!-- Machined satin titanium left faces -->
+    <linearGradient id="left-mid" x1="0" y1="0" x2="0.2" y2="1">
+      <stop offset="0%" stop-color="#9ca6b8"/>
+      <stop offset="55%" stop-color="#6e798d"/>
+      <stop offset="100%" stop-color="#4e586a"/>
+    </linearGradient>
+    <linearGradient id="left-base" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#6e798d"/>
+      <stop offset="100%" stop-color="#3c4454"/>
+    </linearGradient>
+
+    <!-- Deep anodized graphite-slate right faces -->
+    <linearGradient id="right-dark" x1="0" y1="0" x2="0.15" y2="1">
+      <stop offset="0%" stop-color="#454f62"/>
+      <stop offset="55%" stop-color="#2a3140"/>
+      <stop offset="100%" stop-color="#181c25"/>
+    </linearGradient>
+    <linearGradient id="right-base" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#353d4d"/>
+      <stop offset="100%" stop-color="#171b23"/>
+    </linearGradient>
+
+    <!-- Elevated spatial prism core (emerald-cyan anodized crystal) -->
+    <linearGradient id="core-top" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f0fdfa"/>
+      <stop offset="52%" stop-color="#7dd3fc"/>
+      <stop offset="100%" stop-color="#2dd4bf"/>
+    </linearGradient>
+    <linearGradient id="core-left" x1="0" y1="0" x2="0.2" y2="1">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="55%" stop-color="#10a37f"/>
+      <stop offset="100%" stop-color="#0b6e5b"/>
+    </linearGradient>
+    <linearGradient id="core-right" x1="0" y1="0" x2="0.1" y2="1">
+      <stop offset="0%" stop-color="#0e7490"/>
+      <stop offset="100%" stop-color="#063e4a"/>
+    </linearGradient>
+
+    <filter id="app-shadow" x="32" y="32" width="960" height="960" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000000" flood-opacity="0.46"/>
+    </filter>
+    <filter id="sculpt-ao" x="150" y="180" width="724" height="724" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="22" stdDeviation="20" flood-color="#000000" flood-opacity="0.58"/>
+    </filter>
+    <filter id="base-ao" x="180" y="540" width="664" height="360" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+    <filter id="soft-blur" x="340" y="590" width="344" height="190" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
   </defs>
-  <rect x="64" y="64" width="896" height="896" rx="200" fill="url(#bg)"/>
-  <rect x="64" y="64" width="896" height="896" rx="200" fill="none" stroke="#00b1cc" stroke-opacity="0.4" stroke-width="6"/>
-  <g transform="translate(512 430)">
-    <path d="M0 -196 L196 -98 L0 0 L-196 -98 Z" fill="url(#top)"/>
-    <path d="M-196 -98 L0 0 L0 196 L-196 98 Z" fill="url(#left)"/>
-    <path d="M196 -98 L0 0 L0 196 L196 98 Z" fill="url(#right)"/>
-    <path d="M-120 -58 L0 0 L120 -58" fill="none" stroke="#f2feff" stroke-opacity="0.5" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- macOS Rounded Squircle Shell -->
+  <g filter="url(#app-shadow)">
+    <rect x="96" y="88" width="832" height="832" rx="188" fill="url(#sq-bg)"/>
+    <rect x="96" y="88" width="832" height="832" rx="188" fill="url(#sq-glow)"/>
+    <rect x="96" y="88" width="832" height="832" rx="188" fill="url(#core-ambient)"/>
+    <!-- Subtle inner machined bevel -->
+    <rect x="98" y="90" width="828" height="828" rx="186" stroke="url(#sq-rim)" stroke-width="4"/>
+    <rect x="112" y="104" width="800" height="800" rx="174" stroke="#ffffff" stroke-opacity="0.045" stroke-width="2"/>
   </g>
-  <g fill="none" stroke="#00b1cc" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M-190 96 L0 191 L190 96" transform="translate(512 430)" stroke-opacity="0.6" stroke-width="11"/>
-    <path d="M-146 176 L0 249 L146 176" transform="translate(512 430)" stroke-opacity="0.3" stroke-width="11"/>
+
+  <!-- 3D Sculptural Stepped Architectural Monolith (Painter's Order Back-to-Front) -->
+  <g transform="translate(0 -8)" filter="url(#sculpt-ao)">
+    <!-- Soft base contact shadow -->
+    <polygon points="512.0,636 792,704 512.0,858 232,704" fill="#000000" opacity="0.55" filter="url(#base-ao)"/>
+
+    <!-- Volume 1: Foundation Plinth -->
+    <polygon points="512.0,458.48 782.2,614.48 512.0,770.48 241.8,614.48" fill="url(#top-base)"/>
+    <polygon points="241.8,614.48 512.0,770.48 512.0,831.32 241.8,675.32" fill="url(#left-base)"/>
+    <polygon points="782.2,614.48 512.0,770.48 512.0,831.32 782.2,675.32" fill="url(#right-base)"/>
+    <!-- Subtle plinth chamfer highlight -->
+    <polyline points="243,614.48 512.0,769.6 781,614.48" stroke="#e2e8f0" stroke-opacity="0.32" stroke-width="2.2" stroke-linejoin="round"/>
+    <line x1="512.0" y1="770.48" x2="512.0" y2="830.5" stroke="#0f172a" stroke-opacity="0.45" stroke-width="2"/>
+
+    <!-- Ambient occlusion cast on plinth courtyard seams -->
+    <polygon points="512.0,628.52 606.57,683.12 512.0,737.72 417.43,683.12" fill="#042f2e" opacity="0.52" filter="url(#soft-blur)"/>
+
+    <!-- Volume 2: Tall Rear-Center Tower -->
+    <polygon points="512.0,216.68 634.94,287.66 512.0,358.64 389.06,287.66" fill="url(#top-hi)"/>
+    <polygon points="389.06,287.66 512.0,358.64 512.0,600.44 389.06,529.46" fill="url(#left-mid)"/>
+    <polygon points="634.94,287.66 512.0,358.64 512.0,600.44 634.94,529.46" fill="url(#right-dark)"/>
+    <!-- Specular bevel ridge -->
+    <polyline points="389.8,287.66 512.0,358.0 634.2,287.66" stroke="#ffffff" stroke-opacity="0.88" stroke-width="2.4" stroke-linejoin="round"/>
+    <polyline points="389.8,287.66 512.0,217.5 634.2,287.66" stroke="#ffffff" stroke-opacity="0.55" stroke-width="1.6" stroke-linejoin="round"/>
+    <line x1="512.0" y1="358.64" x2="512.0" y2="599.5" stroke="#ffffff" stroke-opacity="0.16" stroke-width="1.8"/>
+
+    <!-- Volume 3: Cantilevered Right-Mid Terrace Wing -->
+    <polygon points="644.4,386.72 782.2,466.28 666.01,533.36 528.21,453.8" fill="url(#top-hi)"/>
+    <polygon points="528.21,453.8 666.01,533.36 666.01,681.56 528.21,602.0" fill="url(#left-mid)"/>
+    <polygon points="782.2,466.28 666.01,533.36 666.01,681.56 782.2,614.48" fill="url(#right-dark)"/>
+    <polyline points="529,453.8 666.01,532.8 781.4,466.28" stroke="#ffffff" stroke-opacity="0.82" stroke-width="2.2" stroke-linejoin="round"/>
+    <polyline points="529,453.8 644.4,387.5 781.4,466.28" stroke="#ffffff" stroke-opacity="0.48" stroke-width="1.4" stroke-linejoin="round"/>
+    <line x1="666.01" y1="533.36" x2="666.01" y2="680.8" stroke="#ffffff" stroke-opacity="0.14" stroke-width="1.6"/>
+
+    <!-- Volume 4: Front-Left Courtyard Step -->
+    <polygon points="379.6,441.32 495.79,508.4 357.99,587.96 241.8,520.88" fill="url(#top-hi)"/>
+    <polygon points="241.8,520.88 357.99,587.96 357.99,681.56 241.8,614.48" fill="url(#left-mid)"/>
+    <polygon points="495.79,508.4 357.99,587.96 357.99,681.56 495.79,602.0" fill="url(#right-dark)"/>
+    <polyline points="242.6,520.88 357.99,587.3 495.0,508.4" stroke="#ffffff" stroke-opacity="0.82" stroke-width="2.2" stroke-linejoin="round"/>
+    <polyline points="242.6,520.88 379.6,442.1 495.0,508.4" stroke="#ffffff" stroke-opacity="0.48" stroke-width="1.4" stroke-linejoin="round"/>
+    <line x1="357.99" y1="587.96" x2="357.99" y2="680.8" stroke="#ffffff" stroke-opacity="0.14" stroke-width="1.6"/>
+
+    <!-- Volume 5: Elevated Luminous Spatial Prism Core -->
+    <polygon points="512.0,472.52 606.57,527.12 512.0,581.72 417.43,527.12" fill="url(#core-top)"/>
+    <polygon points="417.43,527.12 512.0,581.72 512.0,690.92 417.43,636.32" fill="url(#core-left)"/>
+    <polygon points="606.57,527.12 512.0,581.72 512.0,690.92 606.57,636.32" fill="url(#core-right)"/>
+    <!-- Glass specular inner facets -->
+    <polyline points="418.2,527.12 512.0,581.0 605.8,527.12" stroke="#ffffff" stroke-opacity="0.92" stroke-width="2.4" stroke-linejoin="round"/>
+    <polyline points="418.2,527.12 512.0,473.2 605.8,527.12" stroke="#ecfeff" stroke-opacity="0.65" stroke-width="1.5" stroke-linejoin="round"/>
+    <line x1="512.0" y1="581.72" x2="512.0" y2="690.0" stroke="#99f6e4" stroke-opacity="0.42" stroke-width="2"/>
   </g>
 </svg>

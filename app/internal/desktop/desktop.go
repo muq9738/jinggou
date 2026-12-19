@@ -338,7 +338,7 @@ func RunWithPicker(ctx context.Context, options Options, picker *Picker) error {
 			StateKey:               "main",
 			Hidden:                 true,
 			TitleBarStyle:          mygo.TitleBarHiddenInset,
-			BackgroundColor:        "light-dark(#f2f4f8, #0b0e14)",
+			BackgroundColor:        "light-dark(#f2f2ef, #131315)",
 			ConsumeActivationClick: true,
 		}
 		if runtime.GOOS == "darwin" {

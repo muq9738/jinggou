@@ -25,7 +25,7 @@
 - **独立验证闭环**：
   - 内置原生 C++ 回归测试、基于独立 WASM `MeshoptDecoder` 的逐面朝向与渲染等价性测试、CGAL 双向 Hausdorff 误差工具，以及固定机位 Cesium 驻留性能基准脚本。
 - **JingGou Studio 桌面工作台与三维视口（`app/`）**：
-  - 无边框悬浮磨砂玻璃空间工作台（`mygo v0.11.1` 毛玻璃通透质感 + 深邃/浅白/自动主题）、**简体中文 / English / 繁體中文** 三语实时切换、Bento 快捷启动坞、拖放素材识别与全景 3D 视口（曜石黑/暮蓝灰/瓷白摄影棚背景 + 实景测距）；
+  - Codex 风格三栏分屏工作台与全新 3D 立体层构晶石标志（`mygo v0.11.1` 无框通透窗口 + 石墨深邃 / 暖白浅色 / 自动主题）、**简体中文 / English / 繁體中文** 三语实时切换、可折叠任务/场景侧栏、内联五管线创作台、内嵌三维视口 Tab（曜石黑/暮蓝灰/瓷白摄影棚背景 + 实景测距）与右侧实时检视分栏；
   - 集成照片/视频直通 **实景网格（Mesh 3D Tiles）**、**3D 高斯泼溅（Brush / CUDA gsplat）** 与零 Python 原生 **C++20 / Apple Metal / CUDA 三维智能解译工作台**（[`docs/semantic-assets.md`](docs/semantic-assets.md)）。
 
 ## 快速开始
@@ -71,7 +71,7 @@ ctest --test-dir native/build --output-on-failure
 - [x] **v0.2**：Go/MyGo 本地桌面工作台、HTTP(S) 并行队列、无人机视频抽帧超分与离线 Cesium 1.136 / Three.js 预览器（`app/`）
 - [x] **v0.3**：工作站级桌面打磨（托盘常驻、防休眠、轮转日志）与无人机素材前处理（Mavic 4 Pro `djmd` 遥测解析、照片集体检与悬停无基线拦截）
 - [x] **v0.4 — JingGou Studio 旗舰版**：
-  - 全新非方正悬浮磨砂工作台与原生无框窗口质感 + 三语（简体 / English / 繁體）与深浅主题实时联动
+  - Codex 风格三栏分屏工作台与 3D 立体标志 + 原生无框窗口质感 + 三语（简体 / English / 繁體）与石墨深邃/暖白浅色主题实时联动
   - 全屏三维视口 + 摄影棚三色背景切换（曜石黑 / 暮蓝灰 / 瓷白）+ 离线 3D 实景测距（`viewer-measure.js`）
   - 本地照片/MP4 **实景网格（COLMAP / OpenMVS / texrecon）** 与 **3D 高斯泼溅（Brush / CUDA gsplat）** + 7 组件模块化引擎管理
   - 零 Python 原生 **C++20 / Metal / CUDA 三维语义引擎与交互工作台**（[`docs/semantic-assets.md`](docs/semantic-assets.md)），支持 3D 划线拆分、纯净底图剥离与 CSV / GeoJSON / DXF 勘测导出

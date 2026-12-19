@@ -95,20 +95,25 @@ export function setupVideoImport({ api, onSubmit }) {
   input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); preview() } })
   output.addEventListener('input', syncRun)
   output.addEventListener('change', syncRun)
+  const isNativeDialog = typeof dialog?.showModal === 'function'
+  const isOpen = () => Boolean(dialog && (isNativeDialog ? dialog.open : !dialog.hidden))
   pick.onclick = async () => {
     pick.disabled = true
     try {
       const data = await api('/api/video/pick', { method: 'POST' })
-      if (data.path && dialog.open) { input.value = data.path; await preview() }
+      if (data.path && isOpen()) { input.value = data.path; await preview() }
     } catch (error) { status.textContent = error.message }
     finally { pick.disabled = false }
   }
   function open() {
-    dialog.showModal()
+    if (isNativeDialog) dialog.showModal()
+    else if (dialog) dialog.hidden = false
     input.focus()
     if (!loadedPath) preview()
   }
-  dialog.addEventListener('close', () => { previewRequest?.abort(); start = undefined })
+  if (isNativeDialog) {
+    dialog.addEventListener('close', () => { previewRequest?.abort(); start = undefined })
+  }
   run.onclick = async () => {
     submitting = true
     syncRun()
@@ -116,7 +121,7 @@ export function setupVideoImport({ api, onSubmit }) {
     try {
       const spec = { type: 'video-frames', input: loadedPath, output: output.value.trim(), region, superResolution: sr.checked }
       const job = await api('/api/video-frames/jobs', { method: 'POST', body: JSON.stringify(spec) })
-      dialog.close()
+      if (isNativeDialog) dialog.close()
       onSubmit(job)
     } catch (error) { status.textContent = error.message }
     finally { submitting = false; syncRun() }
