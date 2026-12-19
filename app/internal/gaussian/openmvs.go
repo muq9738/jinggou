@@ -112,7 +112,7 @@ func discoverOpenMVS(ctx context.Context, bin, dataDir string, cfg RuntimeSettin
 	case "":
 		if tool != "" {
 			source = mvsExternal
-		} else if folder == "" && colmapExe != "" && (backend == "cuda" || (backend == "" && libraryPresent)) {
+		} else if folder == "" && colmapExe != "" && runtime.GOOS != "darwin" && (backend == "cuda" || (backend == "" && libraryPresent)) && colmapHasCUDA(ctx, colmapExe) {
 			source = mvsColmapCUDA
 			tool = colmapExe
 		}
@@ -172,8 +172,7 @@ func discoverOpenMVS(ctx context.Context, bin, dataDir string, cfg RuntimeSettin
 		if !executable(tool) {
 			return nil, "请检查 JINGGOU_COLMAP 或 JINGGOU_MVS_TOOL 指向的 COLMAP 可执行文件。"
 		}
-		help, err := colmapCommand(ctx, tool, "patch_match_stereo", "-h").CombinedOutput()
-		if err != nil || !strings.Contains(string(help), "PatchMatchStereo.geom_consistency") || strings.Contains(string(help), "without CUDA") {
+		if !colmapHasCUDA(ctx, tool) {
 			return nil, "请指定支持 CUDA PatchMatch 的 COLMAP 可执行文件（JINGGOU_COLMAP / JINGGOU_MVS_TOOL）。"
 		}
 	default:

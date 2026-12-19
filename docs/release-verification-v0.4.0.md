@@ -13,9 +13,21 @@ Host: macOS arm64 (Apple Silicon), Go `1.27.3`, MyGo `v0.11.1`, Homebrew at `/op
 | Package verification (`--verify-package app/dist/darwin-arm64`) | PASS | 61 files verified (SHA-256 hashes + Mach-O ad-hoc signature) |
 | Updater signing | SKIPPED | `MYGO_UPDATER_PRIVATE_KEY` not set locally; configured via GitHub secret in Release workflow |
 
+## Phase 1 — Cross-Platform Third-Party Discovery & Install
+
+| Item | Result | Notes |
+|------|--------|-------|
+| `internal/hostpath` | PASS | Scans `PATH` + platform dirs (`/opt/homebrew/bin`, `/usr/local/bin`, `/opt/local/bin`, Linux `/usr/bin`/`/snap/bin`/`~/.local/bin`, Windows `ProgramFiles`/`choco`/`scoop`/`WinGet`). Added `DisableSystemSearchForTesting()` and `JINGGOU_NO_SYSTEM_TOOLS=1`. |
+| `internal/videoframes.LocateFFmpeg` | PASS | Priority: `JINGGOU_FFMPEG` → bundled `binDir` → system PATH/Homebrew (`hostpath.Find`). Wired into `cmd/osgb-tiles-app/main.go` and `RuntimeStatus.ffmpeg`. |
+| Download URL table (`manager.go`) | PASS | Verified official release URLs for Brush v0.3.0 (win/mac-arm64/linux-x64), COLMAP 4.2.1 (win-cuda/mac-arm64), OpenMVS v2.4.0 (win-cuda/mac-arm64/linux-x64), uv 0.13.15 (all 6 targets). |
+| Archive layout checks | PASS | `colmap-arm64-macos.zip` contains nested `COLMAP-mac.zip` → `COLMAP.app/Contents/MacOS/colmap`; `relocateColmapDir` handles both nested `.app` and flat `bin/`. `relocateOpenMVSDir` chmod +x on non-Windows. |
+| `openmvs.go` auto-select guard | PASS | Guarded `mvsColmapCUDA` auto-branch with `runtime.GOOS != "darwin"` and `colmapHasCUDA(ctx, exe)`. |
+| Darwin CUDA status & engine order | PASS | `inspectCUDA` marks `notApplicable: true, device: "metal"` when no CUDA GPU on macOS; `/api/config` returns `platform`; Studio puts `brush` first on darwin. |
+| `app/scripts/build-texrecon.sh` | FAIL (upstream) | Cloned `nmoehrle/mvs-texturing@f3374298`, but upstream `elibs/mve` Makefile hardcodes `-msse2 -msse3 -msse4 -mpopcnt`, which AppleClang rejects on `arm64-apple-darwin`. Script kept for x64 macOS/Linux; Mesh pipeline falls back to OpenMVS `TextureMesh` when `texrecon` is absent. |
+| Go & Node tests | PASS | `go vet ./...`, `go test` across all touched packages (195 passed), `node --test app/web/semantic_logic_test.mjs app/tests/workspace_views.test.cjs` (10 passed). |
+
 ## Not Yet Verified (to be updated in later phases)
 
-- Phase 1: Cross-platform third-party discovery & install (macOS Homebrew/PATH, Linux/Windows URLs, FFmpeg fallback, `texrecon` build script)
 - Phase 2: 100% trilingual i18n coverage (backend message keys + frontend strings)
 - Phase 3: Studio UI overhaul (custom controls, Project→Runs tree, command palette, 2-column Studio, Runs table, Viewport embed + postMessage, file browser + preflight)
 - Phase 4: Real MyGo desktop window run & screen capture

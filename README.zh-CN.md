@@ -35,8 +35,22 @@
 需要 C++17 编译器、CMake、Ninja、OpenSceneGraph 3.6、`libtiff`、`libpng`、`libxml2`、`libexif` 与 `sqlite3`。CMake 配置时会自动拉取固定版本的 PROJ、Draco 与 Basis Universal。
 
 ```bash
-brew install openscenegraph libtiff libpng libxml2 libexif sqlite ninja
+brew install open-scene-graph libtiff libpng libxml2 libexif sqlite cmake ninja
 ```
+
+### 跨平台第三方依赖矩阵
+
+JingGou 按以下优先级探测组件：`JINGGOU_*` 环境变量 → 用户设置 → 托管运行目录 → 随包 `bin/` → **系统 `PATH` / Homebrew / 标准安装目录**（设置 `JINGGOU_NO_SYSTEM_TOOLS=1` 可在 CI/测试中禁用系统探测）。
+
+| 组件 | Windows x64 | macOS arm64（Apple Silicon） | macOS Intel（x64） | Linux x64 |
+|---|---|---|---|---|
+| **COLMAP**（空三 / CUDA PatchMatch） | 自动下载 `4.2.1` CUDA zip + PATH | 自动下载 `4.2.1`（`COLMAP.app`）+ `brew install colmap`（仅 SfM，无 CUDA） | PATH / `brew install colmap`（无官方包） | PATH / `sudo apt install colmap`（无官方包） |
+| **OpenMVS**（稠密构网） | 自动下载 `v2.4.0` CUDA `.7z`（自动回退 `.zip`）+ PATH | 自动下载 `v2.4.0` zip + PATH | 手动导入 / 源码编译 | 自动下载 `v2.4.0` Ubuntu zip + PATH |
+| **texrecon**（BSD-3 贴图） | 手动导入 / PATH（缺失回退 OpenMVS `TextureMesh`） | `bash app/scripts/build-texrecon.sh` / PATH（回退 `TextureMesh`） | `bash app/scripts/build-texrecon.sh` / PATH | `bash app/scripts/build-texrecon.sh` / PATH |
+| **Brush**（3DGS · wgpu/Metal/Vulkan） | 自动下载 `v0.3.0` zip + PATH | 自动下载 `v0.3.0` tar.xz + PATH（**macOS 默认引擎**） | 手动导入 / 源码编译 | 自动下载 `v0.3.0` tar.xz + PATH |
+| **CUDA / gsplat** | 可选 PyTorch `cu124` + `gsplat`（N 卡） | 不适用（请使用 Brush Metal） | 不适用（请使用 Brush） | 检测到 `nvidia-smi` 时可选 PyTorch `cu124` + `gsplat`（gsplat 不支持 ROCm） |
+| **uv**（便携 Python 管理器） | 自动下载 `0.13.15` zip | 自动下载 `0.13.15` tar.gz | 自动下载 `0.13.15` tar.gz | 自动下载 `0.13.15` tar.gz |
+| **FFmpeg**（视频抽帧） | 随包 + PATH（`winget install Gyan.FFmpeg`） | 随包 + PATH（`brew install ffmpeg`） | 随包 + PATH（`brew install ffmpeg`） | 随包 + PATH（`sudo apt install ffmpeg`） |
 
 ### 编译与运行测试
 

@@ -42,7 +42,7 @@ docker run --rm -p 8990:8990 \
 macOS：
 
 ```bash
-brew install openscenegraph libexif libtiff libpng libxml2 sqlite ninja
+brew install open-scene-graph libexif libtiff libpng libxml2 sqlite cmake ninja
 python3 app/scripts/build.py --sdk-prefix "$(brew --prefix)"
 ```
 

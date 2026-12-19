@@ -19,20 +19,52 @@ import (
 	"sync"
 	"time"
 
+	"github.com/muq9738/jinggou/app/internal/hostpath"
 	"github.com/muq9738/jinggou/app/internal/process"
 )
 
 const (
-	defaultBrushWinURL   = "https://github.com/ArthurBrussee/brush/releases/download/v0.3.0/brush-app-x86_64-pc-windows-msvc.zip"
-	defaultBrushMacURL   = "https://github.com/ArthurBrussee/brush/releases/download/v0.3.0/brush-app-aarch64-apple-darwin.tar.xz"
-	defaultColmapWinURL      = "https://github.com/colmap/colmap/releases/download/4.2.1/colmap-x64-windows-cuda.zip"
 	defaultOpenMVSWinCUDAURL = "https://github.com/cdcseacave/openMVS/releases/download/v2.4.0/OpenMVS_Windows_x64_CUDA.7z"
 	defaultOpenMVSWinZipURL  = "https://github.com/cdcseacave/openMVS/releases/download/v2.4.0/OpenMVS_Windows_x64.zip"
-	defaultOpenMVSMacURL     = "https://github.com/cdcseacave/openMVS/releases/download/v2.4.0/OpenMVS_macOS_arm64.zip"
-	defaultUVWinURL          = "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-pc-windows-msvc.zip"
-	defaultUVMacURL      = "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-aarch64-apple-darwin.tar.gz"
-	maxInstallerLogLines = 200
+	maxInstallerLogLines     = 200
 )
+
+// componentDownloadURLs maps component -> "GOOS/GOARCH" -> verified official release URL.
+var componentDownloadURLs = map[string]map[string]string{
+	"brush": {
+		"windows/amd64": "https://github.com/ArthurBrussee/brush/releases/download/v0.3.0/brush-app-x86_64-pc-windows-msvc.zip",
+		"darwin/arm64":  "https://github.com/ArthurBrussee/brush/releases/download/v0.3.0/brush-app-aarch64-apple-darwin.tar.xz",
+		"linux/amd64":   "https://github.com/ArthurBrussee/brush/releases/download/v0.3.0/brush-app-x86_64-unknown-linux-gnu.tar.xz",
+	},
+	"colmap": {
+		"windows/amd64": "https://github.com/colmap/colmap/releases/download/4.2.1/colmap-x64-windows-cuda.zip",
+		"darwin/arm64":  "https://github.com/colmap/colmap/releases/download/4.2.1/colmap-arm64-macos.zip",
+	},
+	"openmvs": {
+		"windows/amd64": defaultOpenMVSWinCUDAURL,
+		"darwin/arm64":  "https://github.com/cdcseacave/openMVS/releases/download/v2.4.0/OpenMVS_macOS_arm64.zip",
+		"linux/amd64":   "https://github.com/cdcseacave/openMVS/releases/download/v2.4.0/OpenMVS_Ubuntu_x64.zip",
+	},
+	"uv": {
+		"windows/amd64": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-pc-windows-msvc.zip",
+		"windows/arm64": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-aarch64-pc-windows-msvc.zip",
+		"darwin/arm64":  "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-aarch64-apple-darwin.tar.gz",
+		"darwin/amd64":  "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-apple-darwin.tar.gz",
+		"linux/amd64":   "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-unknown-linux-gnu.tar.gz",
+		"linux/arm64":   "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-aarch64-unknown-linux-gnu.tar.gz",
+	},
+}
+
+func componentDownloadURL(component string) string {
+	return componentDownloadURLFor(component, runtime.GOOS, runtime.GOARCH)
+}
+
+func componentDownloadURLFor(component, goos, goarch string) string {
+	if table := componentDownloadURLs[component]; table != nil {
+		return table[goos+"/"+goarch]
+	}
+	return ""
+}
 
 var defaultGitHubDownloadProxies = []string{
 	"https://gh-proxy.com/",
@@ -49,16 +81,19 @@ type SystemPython struct {
 
 // ComponentStatus reports the readiness of an individual Gaussian component.
 type ComponentStatus struct {
-	Ready       bool     `json:"ready"`
-	Path        string   `json:"path,omitempty"`
-	Source      string   `json:"source"` // env | settings | managed | bundled | workspace | none
-	EnvOverride bool     `json:"envOverride,omitempty"`
-	Detail      string   `json:"detail,omitempty"`
-	DownloadURL string   `json:"downloadUrl,omitempty"`
-	Device      string   `json:"device,omitempty"`
-	ModelsReady bool     `json:"modelsReady,omitempty"`
-	Models      []string `json:"models,omitempty"`
-	ModelsDir   string   `json:"modelsDir,omitempty"`
+	Ready         bool     `json:"ready"`
+	Path          string   `json:"path,omitempty"`
+	Source        string   `json:"source"` // env | settings | managed | bundled | system | workspace | none
+	EnvOverride   bool     `json:"envOverride,omitempty"`
+	Detail        string   `json:"detail,omitempty"`
+	DownloadURL   string   `json:"downloadUrl,omitempty"`
+	InstallHint   string   `json:"installHint,omitempty"`
+	Capabilities  []string `json:"capabilities,omitempty"`
+	NotApplicable bool     `json:"notApplicable,omitempty"`
+	Device        string   `json:"device,omitempty"`
+	ModelsReady   bool     `json:"modelsReady,omitempty"`
+	Models        []string `json:"models,omitempty"`
+	ModelsDir     string   `json:"modelsDir,omitempty"`
 }
 
 // InstallTaskStatus tracks the active or most recent component installation.
@@ -96,6 +131,7 @@ type RuntimeStatus struct {
 	CUDA                  ComponentStatus   `json:"cuda"`
 	Orbit                 ComponentStatus   `json:"orbit"`
 	Semantic              ComponentStatus   `json:"semantic"`
+	FFmpeg                ComponentStatus   `json:"ffmpeg"`
 	MeshDetail            string            `json:"meshDetail,omitempty"`
 	MVSDetail             string            `json:"mvsDetail,omitempty"`
 	CUDADetail            string            `json:"cudaDetail,omitempty"`
@@ -121,10 +157,20 @@ type RuntimeManager struct {
 	onReload func()
 	client   *http.Client
 
-	mu       sync.Mutex
-	task     InstallTaskStatus
-	cancelFn context.CancelFunc
-	proxies  []string
+	mu           sync.Mutex
+	task         InstallTaskStatus
+	cancelFn     context.CancelFunc
+	proxies      []string
+	ffmpegPath   string
+	ffmpegSource string
+}
+
+// SetFFmpeg registers the resolved FFmpeg path and discovery source for status reporting.
+func (m *RuntimeManager) SetFFmpeg(path, source string) {
+	m.mu.Lock()
+	m.ffmpegPath = strings.TrimSpace(path)
+	m.ffmpegSource = strings.TrimSpace(source)
+	m.mu.Unlock()
 }
 
 // NewRuntimeManager creates a manager bound to the application binary directory
@@ -239,6 +285,7 @@ func (m *RuntimeManager) Inspect(ctx context.Context) RuntimeStatus {
 		CUDA:                  cudaStatus,
 		Orbit:                 m.inspectOrbit(cfg),
 		Semantic:              semanticStatus,
+		FFmpeg:                m.inspectFFmpeg(),
 		MeshDetail:            rt.MeshError(),
 		MVSDetail:             rt.OpenMVSError(),
 		CUDADetail:            rt.CUDAError(),
@@ -281,11 +328,12 @@ func (m *RuntimeManager) inspectPython(ctx context.Context, cfg RuntimeSettings)
 func (m *RuntimeManager) inspectBrush(ctx context.Context, cfg RuntimeSettings) ComponentStatus {
 	env := strings.TrimSpace(os.Getenv("JINGGOU_BRUSH"))
 	path := resolveBrushPath(m.binDir, m.dataDir, cfg)
-	source := componentSource(env, cfg.Brush, managedBrushPathFor(m.dataDir, cfg), path)
+	source := m.classifySource(env, cfg.Brush, managedBrushPathFor(m.dataDir, cfg), path)
 	st := ComponentStatus{Path: path, Source: source, EnvOverride: env != "", DownloadURL: brushDownloadURL()}
 	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
 		st.Path = ""
 		st.Source = "none"
+		st.InstallHint = hostpath.InstallHint("brush")
 		st.Detail = "未安装：可一键下载官方 Brush 0.3.0 或导入本地文件/压缩包"
 		return st
 	}
@@ -306,12 +354,17 @@ func (m *RuntimeManager) inspectBrush(ctx context.Context, cfg RuntimeSettings) 
 func (m *RuntimeManager) inspectColmap(ctx context.Context, cfg RuntimeSettings) ComponentStatus {
 	env := strings.TrimSpace(os.Getenv("JINGGOU_COLMAP"))
 	path := resolveColmapPath(m.binDir, m.dataDir, cfg)
-	source := componentSource(env, cfg.Colmap, managedColmapPathFor(m.dataDir, cfg), path)
+	source := m.classifySource(env, cfg.Colmap, managedColmapPathFor(m.dataDir, cfg), path)
 	st := ComponentStatus{Path: path, Source: source, EnvOverride: env != "", DownloadURL: colmapDownloadURL()}
 	if path == "" {
 		st.Source = "none"
+		st.InstallHint = hostpath.InstallHint("colmap")
 		if runtime.GOOS == "windows" {
 			st.Detail = "可选（NVIDIA 显卡推荐）：可一键下载 COLMAP 4.2.1 CUDA 或导入本地压缩包"
+		} else if st.DownloadURL != "" {
+			st.Detail = "未安装：可一键下载 COLMAP 4.2.1 或通过系统包管理器安装（" + st.InstallHint + "）"
+		} else if st.InstallHint != "" {
+			st.Detail = "未安装：可通过系统包管理器安装（" + st.InstallHint + "）或在设置中指定路径"
 		} else {
 			st.Detail = "可选：可在高级设置中指定外部 MVS / OpenMVS 目录"
 		}
@@ -321,18 +374,27 @@ func (m *RuntimeManager) inspectColmap(ctx context.Context, cfg RuntimeSettings)
 		st.Detail = "指定路径不存在：" + path
 		return st
 	}
-	help, err := colmapCommand(ctx, path, "patch_match_stereo", "-h").CombinedOutput()
-	if err != nil || !strings.Contains(string(help), "PatchMatchStereo.geom_consistency") || strings.Contains(string(help), "without CUDA") {
-		st.Detail = "已找到 COLMAP，但该版本不含 CUDA PatchMatch 支持"
+	if colmapHasCUDA(ctx, path) {
+		st.Ready = true
+		st.Capabilities = []string{"sfm", "cuda-patchmatch"}
+		st.Detail = "已就绪（支持 CUDA PatchMatch，零 AGPL）"
 		return st
 	}
-	st.Ready = true
-	st.Detail = "已就绪（支持 CUDA PatchMatch，零 AGPL）"
+	st.Capabilities = []string{"sfm"}
+	st.Detail = "已找到 COLMAP（无 CUDA）：可用于稀疏空三 SfM / OpenMVS；CUDA 稠密深度需 NVIDIA 显卡"
 	return st
 }
 
 func (m *RuntimeManager) inspectCUDA(ctx context.Context, _ RuntimeSettings, pyStatus, colmapStatus ComponentStatus) ComponentStatus {
 	if !pyStatus.Ready || pyStatus.Path == "" {
+		if runtime.GOOS == "darwin" {
+			return ComponentStatus{
+				Source:        "none",
+				NotApplicable: true,
+				Device:        "metal",
+				Detail:        "macOS 无 CUDA：3DGS 训练使用 Brush（wgpu/Metal），gsplat CUDA 不适用",
+			}
+		}
 		return ComponentStatus{
 			Source: "none",
 			Detail: "需先配置第①步 Python 基础环境（再安装 PyTorch 与 gsplat）",
@@ -344,12 +406,16 @@ func (m *RuntimeManager) inspectCUDA(ctx context.Context, _ RuntimeSettings, pyS
 		EnvOverride: pyStatus.EnvOverride,
 	}
 	probe := `import json
-info = {"torch": "", "cudaVer": "", "cudaAvail": False, "gpu": "", "gsplat": "", "pycolmapFusion": False}
+info = {"torch": "", "cudaVer": "", "cudaAvail": False, "mps": False, "hip": "", "gpu": "", "gsplat": "", "pycolmapFusion": False}
 try:
     import torch
     info["torch"] = getattr(torch, "__version__", "")
     info["cudaVer"] = getattr(torch.version, "cuda", None) or ""
+    info["hip"] = getattr(torch.version, "hip", None) or ""
     info["cudaAvail"] = bool(torch.cuda.is_available())
+    mps_mod = getattr(getattr(torch, "backends", None), "mps", None)
+    if mps_mod is not None:
+        info["mps"] = bool(mps_mod.is_available())
     if info["cudaAvail"]:
         try:
             info["gpu"] = torch.cuda.get_device_name(0)
@@ -377,6 +443,8 @@ print(json.dumps(info, ensure_ascii=False))`
 		Torch          string `json:"torch"`
 		CudaVer        string `json:"cudaVer"`
 		CudaAvail      bool   `json:"cudaAvail"`
+		MPS            bool   `json:"mps"`
+		HIP            string `json:"hip"`
 		GPU            string `json:"gpu"`
 		Gsplat         string `json:"gsplat"`
 		PycolmapFusion bool   `json:"pycolmapFusion"`
@@ -385,7 +453,25 @@ print(json.dumps(info, ensure_ascii=False))`
 		st.Detail = "解析 PyTorch / gsplat 检测输出失败"
 		return st
 	}
+	switch {
+	case parsed.CudaAvail:
+		st.Device = "cuda"
+	case parsed.HIP != "":
+		st.Device = "rocm"
+	case parsed.MPS:
+		st.Device = "mps"
+	}
+	if parsed.HIP != "" && !parsed.CudaAvail {
+		st.Detail = fmt.Sprintf("检测到 ROCm（HIP %s）；gsplat 暂未提供 ROCm 构建，请改用 Brush 引擎", parsed.HIP)
+		return st
+	}
 	if parsed.Torch == "" {
+		if runtime.GOOS == "darwin" {
+			st.NotApplicable = true
+			st.Device = "metal"
+			st.Detail = "macOS 无 CUDA：3DGS 训练使用 Brush（wgpu/Metal），gsplat CUDA 不适用"
+			return st
+		}
 		st.Detail = "未安装 PyTorch：需安装带 CUDA 的 torch 与 gsplat，方可启用 CUDA 几何监督训练"
 		return st
 	}
@@ -398,6 +484,14 @@ print(json.dumps(info, ensure_ascii=False))`
 		return st
 	}
 	if !parsed.CudaAvail {
+		if runtime.GOOS == "darwin" {
+			st.NotApplicable = true
+			if st.Device == "" {
+				st.Device = "metal"
+			}
+			st.Detail = "macOS 无 CUDA：3DGS 训练使用 Brush（wgpu/Metal），gsplat CUDA 不适用"
+			return st
+		}
 		st.Detail = fmt.Sprintf("已安装 PyTorch %s / gsplat %s，但当前未检测到可用 CUDA GPU", parsed.Torch, parsed.Gsplat)
 		return st
 	}
@@ -417,11 +511,12 @@ print(json.dumps(info, ensure_ascii=False))`
 func (m *RuntimeManager) inspectOpenMVS(cfg RuntimeSettings) ComponentStatus {
 	env := strings.TrimSpace(os.Getenv("JINGGOU_OPENMVS_BIN"))
 	dir := resolveOpenMVSBin(m.binDir, m.dataDir, cfg)
-	source := componentSource(env, cfg.OpenMVSBin, managedOpenMVSDirFor(m.dataDir, cfg), dir)
+	source := m.classifySource(env, cfg.OpenMVSBin, managedOpenMVSDirFor(m.dataDir, cfg), dir)
 	st := ComponentStatus{Path: dir, Source: source, EnvOverride: env != "", DownloadURL: openMVSDownloadURL()}
 	if dir == "" {
 		st.Source = "none"
-		st.Detail = "未安装：一键按需下载外置 OpenMVS v2.4.0 CUDA（AGPL-3.0 独立子进程隔离）或导入离线包"
+		st.InstallHint = hostpath.InstallHint("openmvs")
+		st.Detail = "未安装：一键按需下载外置 OpenMVS v2.4.0（AGPL-3.0 独立子进程隔离）或导入离线包"
 		return st
 	}
 	if ok, reason := hasOpenMVSMeshBinaries(dir); !ok {
@@ -429,18 +524,19 @@ func (m *RuntimeManager) inspectOpenMVS(cfg RuntimeSettings) ComponentStatus {
 		return st
 	}
 	st.Ready = true
-	st.Detail = "已就绪（支持 GPU 稠密点云与三维图割构网）"
+	st.Detail = "已就绪（支持 GPU/CPU 稠密点云与三维图割构网）"
 	return st
 }
 
 func (m *RuntimeManager) inspectTexrecon(cfg RuntimeSettings) ComponentStatus {
 	env := strings.TrimSpace(os.Getenv("JINGGOU_TEXRECON"))
 	path := resolveTexreconPath(m.binDir, m.dataDir, cfg)
-	source := componentSource(env, cfg.Texrecon, managedTexreconPathFor(m.dataDir, cfg), path)
+	source := m.classifySource(env, cfg.Texrecon, managedTexreconPathFor(m.dataDir, cfg), path)
 	st := ComponentStatus{Path: path, Source: source, EnvOverride: env != ""}
 	if path == "" {
 		st.Source = "none"
-		st.Detail = "未安装（推荐 · BSD-3）：导入便携 texrecon 工具包以启用全分辨率 GMI 多图集原片贴图"
+		st.InstallHint = hostpath.InstallHint("texrecon")
+		st.Detail = "未安装（可选 · BSD-3）：缺失时自动回退至 OpenMVS TextureMesh；也可编译或导入 texrecon 工具包"
 		return st
 	}
 	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
@@ -449,6 +545,46 @@ func (m *RuntimeManager) inspectTexrecon(cfg RuntimeSettings) ComponentStatus {
 	}
 	st.Ready = true
 	st.Detail = "已就绪（BSD-3 · GMI 梯度优先多图集原片贴图）"
+	return st
+}
+
+func (m *RuntimeManager) inspectFFmpeg() ComponentStatus {
+	m.mu.Lock()
+	ffPath := m.ffmpegPath
+	ffSource := m.ffmpegSource
+	m.mu.Unlock()
+	if ffPath == "" {
+		if sys := hostpath.Find("ffmpeg"); sys != "" {
+			ffPath = sys
+			ffSource = "system"
+		}
+	}
+	st := ComponentStatus{
+		Path:        ffPath,
+		Source:      ffSource,
+		EnvOverride: ffSource == "env",
+	}
+	if ffPath == "" {
+		st.Source = "none"
+		st.InstallHint = hostpath.InstallHint("ffmpeg")
+		st.Detail = "未安装：视频抽帧与 MP4 直通建模需要 FFmpeg"
+		if st.InstallHint != "" {
+			st.Detail += "（" + st.InstallHint + "）"
+		}
+		return st
+	}
+	if info, err := os.Stat(ffPath); err != nil || !info.Mode().IsRegular() {
+		if st.Source == "" {
+			st.Source = "none"
+		}
+		st.Detail = "指定路径不存在：" + ffPath
+		return st
+	}
+	if st.Source == "" {
+		st.Source = "system"
+	}
+	st.Ready = true
+	st.Detail = "已就绪（视频智能抽帧与 MP4 直通建模）"
 	return st
 }
 
@@ -572,47 +708,39 @@ func componentSource(env, setting, managed, resolved string) string {
 	}
 }
 
-func brushDownloadURL() string {
-	switch runtime.GOOS {
-	case "windows":
-		return defaultBrushWinURL
-	case "darwin":
-		if runtime.GOARCH == "arm64" {
-			return defaultBrushMacURL
-		}
+func (m *RuntimeManager) classifySource(env, setting, managed, resolved string) string {
+	if resolved == "" {
+		return "none"
 	}
-	return ""
+	if env != "" {
+		return "env"
+	}
+	if setting != "" && sameCleanPath(setting, resolved) {
+		return "settings"
+	}
+	if managed != "" && (sameCleanPath(managed, resolved) || isPathWithinDir(resolved, filepath.Dir(managed))) {
+		return "managed"
+	}
+	if m.binDir != "" && isPathWithinDir(resolved, m.binDir) {
+		return "bundled"
+	}
+	return "system"
+}
+
+func brushDownloadURL() string {
+	return componentDownloadURL("brush")
 }
 
 func colmapDownloadURL() string {
-	if runtime.GOOS == "windows" {
-		return defaultColmapWinURL
-	}
-	return ""
+	return componentDownloadURL("colmap")
 }
 
 func openMVSDownloadURL() string {
-	switch runtime.GOOS {
-	case "windows":
-		return defaultOpenMVSWinCUDAURL
-	case "darwin":
-		if runtime.GOARCH == "arm64" {
-			return defaultOpenMVSMacURL
-		}
-	}
-	return ""
+	return componentDownloadURL("openmvs")
 }
 
 func uvDownloadURL() string {
-	switch runtime.GOOS {
-	case "windows":
-		return defaultUVWinURL
-	case "darwin":
-		if runtime.GOARCH == "arm64" {
-			return defaultUVMacURL
-		}
-	}
-	return ""
+	return componentDownloadURL("uv")
 }
 
 // StartInstall validates and starts a modular install/import job in the background.
@@ -958,6 +1086,10 @@ func (m *RuntimeManager) installBrush(ctx context.Context, req InstallRequest) e
 			dlURL = brushDownloadURL()
 		}
 		if dlURL == "" {
+			hint := hostpath.InstallHint("brush")
+			if hint != "" {
+				return fmt.Errorf("当前平台暂不支持自动下载 Brush，请手动导入（参考 %s）", hint)
+			}
 			return errors.New("当前平台暂不支持自动下载 Brush，请手动导入")
 		}
 		m.setStage("download", "正在下载 Brush 0.3.0…", 5)
@@ -1050,9 +1182,13 @@ func (m *RuntimeManager) installColmap(ctx context.Context, req InstallRequest) 
 			dlURL = colmapDownloadURL()
 		}
 		if dlURL == "" {
-			return errors.New("当前平台仅 Windows 提供官方 COLMAP CUDA 一键下载")
+			hint := hostpath.InstallHint("colmap")
+			if hint != "" {
+				return fmt.Errorf("当前平台暂不支持自动下载 COLMAP，请运行 %s 或手动导入", hint)
+			}
+			return errors.New("当前平台暂不支持自动下载 COLMAP，请手动导入")
 		}
-		m.setStage("download", "正在下载 COLMAP 4.2.1 CUDA…", 5)
+		m.setStage("download", "正在下载 COLMAP 4.2.1…", 5)
 		tmpArchive := filepath.Join(runtimeRoot, "colmap-download"+archiveExt(dlURL))
 		defer os.Remove(tmpArchive)
 		if err := m.downloadWithMirrors(ctx, dlURL, tmpArchive); err != nil {
@@ -1113,8 +1249,23 @@ func (m *RuntimeManager) installColmap(ctx context.Context, req InstallRequest) 
 	if err := SaveRuntimeSettings(m.dataDir, cfg); err != nil {
 		return err
 	}
-	m.setStage("verify", "正在校验 COLMAP CUDA 支持…", 95)
-	if st := m.inspectColmap(ctx, cfg); !st.Ready {
+	m.setStage("verify", "正在校验 COLMAP…", 95)
+	st := m.inspectColmap(ctx, cfg)
+	hasSFM := false
+	for _, capName := range st.Capabilities {
+		if capName == "sfm" {
+			hasSFM = true
+			break
+		}
+	}
+	if runtime.GOOS == "darwin" {
+		if !hasSFM {
+			return errors.New("COLMAP 校验未通过：" + st.Detail)
+		}
+		m.setStage("done", "COLMAP 已就绪（CPU/Metal，无 CUDA）", 100)
+		return nil
+	}
+	if !st.Ready {
 		return errors.New("COLMAP 校验未通过：" + st.Detail)
 	}
 	m.setStage("done", "COLMAP CUDA 已就绪", 100)
@@ -1136,6 +1287,10 @@ func (m *RuntimeManager) installOpenMVS(ctx context.Context, req InstallRequest)
 			dlURL = openMVSDownloadURL()
 		}
 		if dlURL == "" {
+			hint := hostpath.InstallHint("openmvs")
+			if hint != "" {
+				return fmt.Errorf("当前平台暂不支持自动下载 OpenMVS，请手动导入或参考 %s", hint)
+			}
 			return errors.New("当前平台暂不支持自动下载 OpenMVS，请手动导入压缩包或指定已有目录")
 		}
 		if runtime.GOOS == "windows" && strings.HasSuffix(strings.ToLower(dlURL), ".7z") && find7zExtractor() == "" {
@@ -1317,6 +1472,9 @@ func (m *RuntimeManager) installTexrecon(ctx context.Context, req InstallRequest
 }
 
 func (m *RuntimeManager) installCUDA(ctx context.Context, req InstallRequest) error {
+	if runtime.GOOS == "darwin" {
+		return errors.New("macOS 无 CUDA：请改用 Brush（wgpu/Metal）引擎进行 3DGS 训练")
+	}
 	cfg, _ := LoadRuntimeSettings(m.dataDir)
 	runtimeRoot := EffectiveRuntimeDir(m.dataDir, cfg)
 	if err := os.MkdirAll(runtimeRoot, 0700); err != nil {
@@ -1357,7 +1515,7 @@ func (m *RuntimeManager) installCUDA(ctx context.Context, req InstallRequest) er
 	case "install", "download":
 		m.setStage("pip", "正在安装 PyTorch (CUDA) 与 gsplat 训练依赖…", 20)
 		cudaIndex := strings.TrimSpace(req.CustomURL)
-		if cudaIndex == "" && runtime.GOOS == "windows" {
+		if cudaIndex == "" && (runtime.GOOS == "windows" || (runtime.GOOS == "linux" && hostpath.Find("nvidia-smi") != "")) {
 			cudaIndex = "https://download.pytorch.org/whl/cu124"
 		}
 		args := []string{"torch", "gsplat", "pycolmap>=4.2,<5", "packaging", "setuptools"}
@@ -1953,12 +2111,43 @@ func relocatePythonEnv(stageDir, targetVenv string) (string, error) {
 }
 
 func relocateColmapDir(stageDir, targetDir string) (string, error) {
+	// Official macOS arm64 release wraps COLMAP-mac.zip inside the outer zip.
+	if nested, err := findFileByName(stageDir, "COLMAP-mac.zip"); err == nil {
+		innerDir := filepath.Join(stageDir, ".nested-colmap")
+		if err := extractZip(nested, innerDir); err != nil {
+			return "", fmt.Errorf("解压内层 COLMAP-mac.zip 失败：%w", err)
+		}
+		stageDir = innerDir
+	}
 	colmapExeName := exeName("colmap")
 	found, err := findFileByName(stageDir, colmapExeName)
 	if err != nil {
 		return "", err
 	}
 	binDir := filepath.Dir(found)
+	// Preserve COLMAP.app bundle intact on macOS.
+	if strings.EqualFold(filepath.Base(binDir), "MacOS") && strings.EqualFold(filepath.Base(filepath.Dir(binDir)), "Contents") {
+		appDir := filepath.Dir(filepath.Dir(binDir))
+		if err := os.MkdirAll(targetDir, 0755); err != nil {
+			return "", err
+		}
+		dstApp := filepath.Join(targetDir, filepath.Base(appDir))
+		if err := replaceDir(appDir, dstApp); err != nil {
+			return "", err
+		}
+		exePath := filepath.Join(dstApp, "Contents", "MacOS", colmapExeName)
+		if runtime.GOOS != "windows" {
+			_ = os.Chmod(exePath, 0755)
+			if entries, err := os.ReadDir(filepath.Dir(exePath)); err == nil {
+				for _, e := range entries {
+					if !e.IsDir() && strings.HasSuffix(e.Name(), ".sh") {
+						_ = os.Chmod(filepath.Join(filepath.Dir(exePath), e.Name()), 0755)
+					}
+				}
+			}
+		}
+		return exePath, nil
+	}
 	srcRoot := binDir
 	relExe := colmapExeName
 	if strings.EqualFold(filepath.Base(binDir), "bin") {
@@ -1968,7 +2157,11 @@ func relocateColmapDir(stageDir, targetDir string) (string, error) {
 	if err := replaceDir(srcRoot, targetDir); err != nil {
 		return "", err
 	}
-	return filepath.Join(targetDir, relExe), nil
+	exePath := filepath.Join(targetDir, relExe)
+	if runtime.GOOS != "windows" {
+		_ = os.Chmod(exePath, 0755)
+	}
+	return exePath, nil
 }
 
 func relocateOpenMVSDir(stageDir, targetDir string) (string, error) {
@@ -1979,6 +2172,14 @@ func relocateOpenMVSDir(stageDir, targetDir string) (string, error) {
 	srcRoot := filepath.Dir(found)
 	if err := replaceDir(srcRoot, targetDir); err != nil {
 		return "", err
+	}
+	if runtime.GOOS != "windows" {
+		for _, name := range []string{"InterfaceCOLMAP", "DensifyPointCloud", "ReconstructMesh", "RefineMesh", "TextureMesh", "TransformScene", "InterfaceMVSNet", "InterfaceMetashape", "InterfacePolycam"} {
+			p := filepath.Join(targetDir, name)
+			if info, err := os.Stat(p); err == nil && info.Mode().IsRegular() {
+				_ = os.Chmod(p, 0755)
+			}
+		}
 	}
 	return targetDir, nil
 }

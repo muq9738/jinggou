@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/muq9738/jinggou/app/internal/hostpath"
 )
 
 //go:embed requirements.txt
@@ -176,6 +178,12 @@ func managedColmapPathIn(dir string) string {
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
+	if runtime.GOOS == "darwin" {
+		appBin := filepath.Join(dir, "colmap", "COLMAP.app", "Contents", "MacOS", name)
+		if info, err := os.Stat(appBin); err == nil && info.Mode().IsRegular() {
+			return appBin
+		}
+	}
 	return filepath.Join(dir, "colmap", "bin", name)
 }
 
@@ -274,6 +282,12 @@ func resolveBrushPath(bin, dataDir string, cfg RuntimeSettings) string {
 	if runtime.GOOS == "windows" {
 		path += ".exe"
 	}
+	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+		return path
+	}
+	if sys := hostpath.Find("brush_app", "brush"); sys != "" {
+		return sys
+	}
 	return path
 }
 
@@ -294,6 +308,9 @@ func resolveColmapPath(bin, dataDir string, cfg RuntimeSettings) string {
 		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
 			return candidate
 		}
+	}
+	if sys := hostpath.Find("colmap"); sys != "" {
+		return sys
 	}
 	return ""
 }
@@ -342,6 +359,18 @@ func resolveOpenMVSBin(bin, dataDir string, cfg RuntimeSettings) string {
 			return cand
 		}
 	}
+	if sys := hostpath.Find("DensifyPointCloud"); sys != "" {
+		dir := filepath.Dir(sys)
+		if ok, _ := hasOpenMVSMeshBinaries(dir); ok {
+			return dir
+		}
+	}
+	if sys := hostpath.FindInSubdir("OpenMVS", "DensifyPointCloud"); sys != "" {
+		dir := filepath.Dir(sys)
+		if ok, _ := hasOpenMVSMeshBinaries(dir); ok {
+			return dir
+		}
+	}
 	return ""
 }
 
@@ -367,7 +396,10 @@ func resolveTexreconPath(bin, dataDir string, cfg RuntimeSettings) string {
 			filepath.Join(bin, "gaussian", "texrecon", name),
 		)
 	}
-	return firstRegularFile(candidates...)
+	if found := firstRegularFile(candidates...); found != "" {
+		return found
+	}
+	return hostpath.Find("texrecon")
 }
 
 func resolveMeshPolishPath(bin, dataDir string, cfg RuntimeSettings) string {

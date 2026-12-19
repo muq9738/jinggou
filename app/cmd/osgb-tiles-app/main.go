@@ -30,6 +30,7 @@ import (
 	"github.com/muq9738/jinggou/app/internal/gaussian"
 	"github.com/muq9738/jinggou/app/internal/jobs"
 	"github.com/muq9738/jinggou/app/internal/runner"
+	"github.com/muq9738/jinggou/app/internal/videoframes"
 	"github.com/muq9738/jinggou/app/web"
 )
 
@@ -156,13 +157,10 @@ func run() error {
 	converter.ReloadGaussian()
 	gaussianRuntime := gaussian.NewRuntimeManager(filepath.Dir(features.Path), *dataDir, converter.ReloadGaussian)
 	defer gaussianRuntime.Close()
-	ffmpegName := "ffmpeg"
-	if runtime.GOOS == "windows" {
-		ffmpegName += ".exe"
-	}
-	ff := filepath.Join(filepath.Dir(features.Path), ffmpegName)
-	if st, err := os.Stat(ff); err == nil && st.Mode().IsRegular() {
+	ff, ffSource := videoframes.LocateFFmpeg(filepath.Dir(features.Path))
+	if ff != "" {
 		converter.FFmpeg = ff
+		gaussianRuntime.SetFFmpeg(ff, ffSource)
 	}
 	manager, err := jobs.New(jobs.Config{DataDir: *dataDir, MaxParallel: *maxParallel, Runner: converter})
 	if err != nil {

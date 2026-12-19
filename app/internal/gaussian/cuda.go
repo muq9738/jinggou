@@ -44,6 +44,19 @@ func colmapCommand(ctx context.Context, exe string, args ...string) *exec.Cmd {
 	return cmd
 }
 
+// colmapHasCUDA reports whether the COLMAP executable supports CUDA PatchMatch stereo.
+func colmapHasCUDA(ctx context.Context, exe string) bool {
+	if exe == "" {
+		return false
+	}
+	help, err := colmapCommand(ctx, exe, "patch_match_stereo", "-h").CombinedOutput()
+	if err != nil {
+		return false
+	}
+	out := string(help)
+	return strings.Contains(out, "PatchMatchStereo.geom_consistency") && !strings.Contains(out, "without CUDA")
+}
+
 // Probe the runtime without compiling kernels or allocating GPU memory during
 // application startup. The job itself runs a real forward/backward test.
 func discoverCUDA(ctx context.Context, bin, dataDir string, cfg RuntimeSettings, python string) (string, string) {
@@ -61,8 +74,7 @@ func discoverCUDA(ctx context.Context, bin, dataDir string, cfg RuntimeSettings,
 	if err != nil {
 		return "", "COLMAP 路径无效。"
 	}
-	help, err := colmapCommand(ctx, exe, "patch_match_stereo", "-h").CombinedOutput()
-	if err != nil || !strings.Contains(string(help), "PatchMatchStereo.geom_consistency") || strings.Contains(string(help), "without CUDA") {
+	if !colmapHasCUDA(ctx, exe) {
 		return "", "请通过 JINGGOU_COLMAP 指定支持 CUDA PatchMatch 的 COLMAP 可执行文件。"
 	}
 	check := "from importlib.util import find_spec; from pycolmap import stereo_fusion, StereoFusionOptions, create_pose_prior_bundle_adjuster; import sys; sys.exit(0 if all(find_spec(n) for n in ['torch','gsplat']) else 1)"

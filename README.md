@@ -27,8 +27,22 @@ Most oblique photogrammetry converters silently quantize coordinates, re-encode 
 Requires a C++17 compiler, CMake, Ninja, OpenSceneGraph 3.6, `libtiff`, `libpng`, `libxml2`, `libexif`, and `sqlite3`. CMake automatically fetches pinned PROJ, Draco, and Basis Universal sources on configure.
 
 ```bash
-brew install openscenegraph libtiff libpng libxml2 libexif sqlite ninja
+brew install open-scene-graph libtiff libpng libxml2 libexif sqlite cmake ninja
 ```
+
+### Cross-Platform Runtime Dependency Matrix
+
+JingGou checks `JINGGOU_*` environment variables, user settings, managed runtime dir, bundled `bin/`, and finally **system `PATH` / Homebrew / standard install directories** (with `JINGGOU_NO_SYSTEM_TOOLS=1` available to disable system probing in CI/tests).
+
+| Component | Windows x64 | macOS arm64 (Apple Silicon) | macOS Intel (x64) | Linux x64 |
+|---|---|---|---|---|
+| **COLMAP** (SfM / CUDA PatchMatch) | Auto-download `4.2.1` CUDA zip + PATH | Auto-download `4.2.1` (`COLMAP.app`) + `brew install colmap` (SfM only, no CUDA) | PATH / `brew install colmap` (no official zip) | PATH / `sudo apt install colmap` (no official zip) |
+| **OpenMVS** (dense mesh) | Auto-download `v2.4.0` CUDA `.7z` (falls back to `.zip`) + PATH | Auto-download `v2.4.0` zip + PATH | Manual import / source build | Auto-download `v2.4.0` Ubuntu zip + PATH |
+| **texrecon** (BSD-3 texturing) | Manual import / PATH (fallback: OpenMVS `TextureMesh`) | `bash app/scripts/build-texrecon.sh` / PATH (fallback: `TextureMesh`) | `bash app/scripts/build-texrecon.sh` / PATH | `bash app/scripts/build-texrecon.sh` / PATH |
+| **Brush** (3DGS via wgpu/Metal/Vulkan) | Auto-download `v0.3.0` zip + PATH | Auto-download `v0.3.0` tar.xz + PATH (**default on macOS**) | Manual import / source build | Auto-download `v0.3.0` tar.xz + PATH |
+| **CUDA / gsplat** | Optional PyTorch `cu124` + `gsplat` (NVIDIA GPU) | Not applicable (use Brush Metal) | Not applicable (use Brush) | Optional PyTorch `cu124` + `gsplat` when `nvidia-smi` is present (ROCm not supported by gsplat) |
+| **uv** (portable Python manager) | Auto-download `0.13.15` zip | Auto-download `0.13.15` tar.gz | Auto-download `0.13.15` tar.gz | Auto-download `0.13.15` tar.gz |
+| **FFmpeg** (video extraction) | Bundled + PATH (`winget install Gyan.FFmpeg`) | Bundled + PATH (`brew install ffmpeg`) | Bundled + PATH (`brew install ffmpeg`) | Bundled + PATH (`sudo apt install ffmpeg`) |
 
 ### Build & Run Tests
 

@@ -1079,7 +1079,8 @@ function prepareGaussianForm(prefillPath = '') {
   }
   const engine = $('#gaussian-engine')
   const rawChoices = gaussianOnlyEngines(state.config)
-  const preferredOrder = ['cuda', 'openmvs', 'brush']
+  const isDarwin = String(state.config?.platform || '').startsWith('darwin')
+  const preferredOrder = isDarwin ? ['brush', 'openmvs', 'cuda'] : ['cuda', 'openmvs', 'brush']
   const choices = [
     ...preferredOrder.filter(key => rawChoices.includes(key)),
     ...rawChoices.filter(key => !preferredOrder.includes(key)),

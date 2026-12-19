@@ -251,6 +251,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, _ *http.Request) {
 		"semanticAvailable":        s.isSemanticReady(context.Background()),
 		"semanticError":            features.SemanticError,
 		"version":                  s.options.Version,
+		"platform":                 runtime.GOOS + "/" + runtime.GOARCH,
 		"desktop":                  s.options.Desktop,
 		"httpsAddr":                s.httpsAddress(),
 		"updaterAvailable":         s.options.CheckUpdates != nil,
