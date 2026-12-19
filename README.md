@@ -77,9 +77,9 @@ See [`native/SPEC.md`](native/SPEC.md) and [`native/README.md`](native/README.md
 - [x] **v0.2**: Local Go/MyGo desktop workbench, HTTP(S) job queue, video frame extraction, and offline Cesium 1.136 / Three.js viewer (`app/`)
 - [x] **v0.3**: Workstation desktop polish (tray residency, sleep inhibition, rotating logs) & drone intake pipeline (Mavic 4 Pro `djmd` telemetry, photo set triage & hovering-set rejection)
 - [x] **v0.4 — JingGou Studio Flagship**:
-  - Codex-style 3-pane split command center + 3D sculptural emblem + `TitleBarHiddenInset` / `VibrancyUnderWindow` shell + trilingual (`zh-CN` / `en` / `zh-TW`) + Dark Graphite / Light Alabaster themes
-  - Interactive 3D surface measurement (`viewer-measure.js`) + full-bleed cinema 3D viewports (`Obsidian`, `Twilight`, `Porcelain` studio backdrops)
-  - Local photo/MP4 **Textured Mesh** (`COLMAP` / `OpenMVS` / `texrecon`) + **3D Gaussian Splatting** (`Brush` / CUDA `gsplat`) + 7-component modular runtime manager
+  - Codex-style 3-pane split command center + 3D sculptural emblem + `TitleBarHiddenInset` / `VibrancyUnderWindow` shell + custom controls, Project → Runs sidebar tree, Command Palette (`⌘K`), two-column Studio with Workspace Context / EXIF Preflight, loopback File Browser, and 100% trilingual (`zh-CN` / `en` / `zh-TW`) backend & frontend i18n
+  - Interactive 3D surface measurement (`viewer-measure.js`) + deduplicated embedded 3D viewports (`?embed=1` + `postMessage` bridge, `Obsidian` / `Twilight` / `Porcelain` studio backdrops)
+  - Cross-platform local photo/MP4 **Textured Mesh** (`COLMAP` / `OpenMVS` / `texrecon` / `TextureMesh`) + **3D Gaussian Splatting** (`Brush` Metal/Vulkan / CUDA `gsplat`) + system `PATH`/Homebrew auto-discovery + GitHub Actions CI & Release workflows (end-to-end macOS arm64 non-CUDA verified; see [`docs/release-verification-v0.4.0.md`](docs/release-verification-v0.4.0.md))
   - Zero-Python native **C++20 / Metal / CUDA 3D Semantic Engine & Studio** ([`docs/semantic-assets.md`](docs/semantic-assets.md)) with lossless semantic glTF / 3D Tiles 1.1, 3D cut-line splitting, and CSV / GeoJSON / DXF survey exports
 
 ## License

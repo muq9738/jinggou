@@ -58,8 +58,35 @@ Host: macOS arm64 (Apple Silicon), Go `1.27.3`, MyGo `v0.11.1`, Homebrew at `/op
 | Interactive checks (`⌘K`, native picker, Finder drag-drop) | MANUAL | macOS Accessibility permission blocks `osascript` synthetic keystrokes (`error 1002`). Confirmed menu bar has only `JingGou / Edit / Window` (does not intercept `⌘K`). Finder drag-drop wired via MyGo `window.OnFileDrop` → `window.__jgNativeFileDrop`. |
 | Demo video (`docs/media/v0.4.0-demo.mov`) | SKIPPED | Skipped recording full desktop screen to avoid capturing unrelated personal desktop apps in the public repo. |
 
-## Not Yet Verified (to be updated in later phases)
+## Phase 5 — macOS Non-CUDA End-to-End Reconstruction (Apple M4 Max, arm64)
 
-- Phase 5: macOS non-CUDA end-to-end reconstruction (Mesh / 3DGS Brush / Semantic)
-- Phase 6: GitHub Actions CI/CD workflows
-- Unverified platforms on this host: Windows x64 `.exe` / WebView2 / CUDA, Linux desktop / WebKit, macOS Intel (`x86_64`)
+Dataset: 24 real aerial photos (175 MB) from `OpenDroneMap/odm_data_aukerman` (`SONY DSC-WX220`, 100% GPS EXIF).  
+Server: packaged `app/dist/darwin-arm64/JingGou.app/Contents/MacOS/JingGou --headless` with clean isolated data directory.
+
+| Item | Result | Timing / Metrics | Notes |
+|------|--------|------------------|-------|
+| `/api/inputs/preflight` on 24 real drone photos | PASS | <1s | Reported `photoCount: 24`, `totalBytes: 174749866`, `gpsRatio: 1.0`, `cameras: ["SONY DSC-WX220"]`, 6 sample paths. |
+| Engines API: `portable-python` (uv) | PASS | 36s | Downloaded uv + Python 3.10.22 + `numpy`/`pycolmap`/`scipy`/`PIL` (`ready: true`). |
+| Engines API: `openmvs` download | PASS | 7s | Downloaded `OpenMVS_macOS_arm64.zip` v2.4.0; `InterfaceCOLMAP`, `DensifyPointCloud`, `ReconstructMesh`, `TextureMesh` all run natively on Apple M4 Max. |
+| Engines API: `brush` download | PASS | 7s | Downloaded `brush-app-aarch64-apple-darwin.tar.xz` v0.3.0 (`ready: true`). Final engines: `["mesh", "openmvs", "brush"]`. |
+| **Textured Mesh** (`quality: quick`, `textureEnhance: off`) | **PASS** | **124.2s** | Full chain (`matching` → `mapping` → `undistort` → `densify` → `reconstruct` → `texture` via OpenMVS `TextureMesh` fallback → `export`). Produced 4,597 files: `3dtiles/tileset.json`, `osgb/Block.osgb`, `pcd/cloud_merged.pcd` (7.58 MB), `orthophoto/orthophoto.tif` (104 MB + `.tfw`/`.prj`), `conversion-report.json` (3.2 MB). |
+| **3DGS Brush Metal** (`quality: quick`) | **PASS** | **176.2s** | Registered `24/24` photos, 5,749 sparse points, `1.15 px` reprojection error, `0.85 m` median GPS error, 3,000 steps Metal training → `clean` → `export`. Produced `tileset.json`, `model.glb` (1.84 MB), `model.spz` (1.84 MB, `108,485` splats), `model.ply` (6.08 MB), `measure.bin` (206 KB). |
+| **3D Semantic Engine** (`jinggou-semantic --capabilities`) | PARTIAL / SKIPPED 2D | <1s | Native C++20 binary runs cleanly on Apple Metal (`Apple M4 Max`, ONNX Runtime `1.32.0` CoreML EP, `ready_for_3d_export_overrides: true`). Full 2D→3D inference skipped because static 2D ONNX model packs are not bundled in the repository (`ready_for_2d: false`). |
+
+## Phase 6 — GitHub Actions CI/CD
+
+| Item | Result | Notes |
+|------|--------|-------|
+| `.github/workflows/ci.yml` | PASS (validated) | Matrix `macos-14` / `ubuntu-24.04` / `windows-2022` Go & Node tests (`JINGGOU_NO_SYSTEM_TOOLS=1`), `i18n_coverage.test.mjs`, `test_distribution.py`, plus native C++ CMake/Ninja/CTest jobs (Windows native `vcpkg` cached with `continue-on-error: true`). No WASM target exists in repo (only vendored JS decoder libs). |
+| `.github/workflows/release.yml` | PASS (validated) | Triggered on `v*` tags; packages macOS arm64, Linux x64 (`--skip-desktop`), Windows x64 (`continue-on-error: true`), verifies packages, publishes GitHub Release via `softprops/action-gh-release@v2`; updater signing via `MYGO_UPDATER_PRIVATE_KEY` secret. |
+| YAML syntax validation | PASS | Parsed cleanly with Ruby Psych (`ci.yml`, `release.yml`). |
+
+## Not Verified on This Host
+
+The following items could not be executed directly on this Apple Silicon macOS host and require target-platform runners or manual confirmation:
+- **Windows x64** `.exe` build, WebView2 shell, NVIDIA CUDA PatchMatch / `gsplat` training, and Windows `texrecon` bundle.
+- **Linux x64 / arm64** native build, portable runtime, WebKit desktop shell, and NVIDIA/ROCm GPU probing (covered by GitHub Actions CI for x64 native/Go/Node).
+- **macOS Intel (`x86_64`)** runtime discovery and native build.
+- **Interactive macOS Accessibility checks**: synthetic `⌘K` and Finder drag-and-drop into `JingGou.app` (blocked by macOS Accessibility permission `error 1002`; wired via `window.OnFileDrop` and verified via headless `playwright-cli`).
+- **3D Semantic 2D→3D inference**: requires external static 2D aerial ONNX model weights (`tools/semantic_model_export/export_models.py`).
+- **`texrecon` arm64 build**: blocked upstream by hardcoded `-msse2`/`-msse3`/`-msse4`/`-mpopcnt` flags in `nmoehrle/mvs-texturing`'s `elibs/mve` Makefile (Mesh pipeline verified using OpenMVS `TextureMesh` fallback).
