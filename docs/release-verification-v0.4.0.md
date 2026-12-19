@@ -36,10 +36,30 @@ Host: macOS arm64 (Apple Silicon), Go `1.27.3`, MyGo `v0.11.1`, Homebrew at `/op
 | Coverage & regression tests | PASS | `app/tests/i18n_coverage.test.mjs` (5/5 checks), total 15/15 Node tests passed; `go vet ./...`, `go test ./internal/gaussian ./internal/api ./web` passed. |
 | Headless EN `/#runtime` check | PASS | Verified via `playwright-cli` in EN mode: only `"简"` and `"繁"` language buttons contain CJK characters. Screenshot captured at `scratch/phase2-runtime-en.png`. |
 
+## Phase 3 — Studio UI Overhaul
+
+| Item | Result | Notes |
+|------|--------|-------|
+| Custom controls (`controls.js`) | PASS | Accessible `<select>` popovers with programmatic `value`/`selectedIndex` descriptors + `MutationObserver`, plus pure CSS checkboxes/radios. |
+| Loopback FS browser & preflight (`fsbrowse.go`, `file-browser.js`) | PASS | `/api/fs/roots`, `/api/fs/list`, `/api/inputs/preflight`, `/api/inputs/thumb` (64-entry LRU), loopback-only 403 tests pass; replaced all `window.prompt`/`window.confirm` in `gaussian-runtime.js` and `semantic-viewer.js`. |
+| Project → Runs tree (`workspace-views.js`) | PASS | Pure `projectKeyOfJob` / `groupJobsByProject` functions + unit tests; collapsible sidebar groups persisted in `localStorage`. |
+| Command Palette & shortcuts (`command-palette.js`) | PASS | `⌘K` palette, `?`/`⌘/` shortcuts panel, `/`, `⌘1–5`, `⌘N`, `⌘\`/`⌘B`, `⌘I`, `⌘⇧R`, `Esc`. |
+| Two-column Studio + Workspace Context | PASS | Side-by-side at 1280×800 (`@container (max-width: 860px)`), sticky footer, live Input Preflight, Pipeline Engine Status, Recent Inputs. |
+| Runs table & Viewport embed | PASS | `table-layout: fixed`, container queries, overflow `⋯` menu, `white-space: nowrap`; Viewport `?embed=1`, `html.jg-embed`, `postMessage` bridge, Details inspector button. |
+| Visual QA (`playwright-cli`) | PASS | 7 screenshots captured at 1280×800 and 1600×1000 (dark/light, EN/zh-TW); EN Studio shows only `简`/`繁` CJK buttons after polish commit `314d3e1`. |
+
+## Phase 4 — Real MyGo Desktop Window (`JingGou.app`)
+
+| Item | Result | Notes |
+|------|--------|-------|
+| Rebuild & verify (`build.py --stage-only`) | PASS | Rebuilt `app/dist/darwin-arm64/JingGou.app` (108.9 MB) and `jinggou-0.4.0-arm64.dmg` (32.2 MB); 61 files hash & signature verified. |
+| Real WKWebView launch | PASS | Launched `open app/dist/darwin-arm64/JingGou.app` and captured screenshot (`scratch/phase4-mygo-desktop.png`, 547 KB; kept out of repo to avoid exposing other desktop apps). Native vibrancy sidebar, traffic lights, 3D logo, styled checkbox, and 2-column Studio render cleanly. |
+| Live Runtime API inside `.app` | PASS | `colmap: ready=false, source=system, capabilities=["sfm"], detailKey=be.colmap.noCuda`; `ffmpeg: ready=true, source=bundled`; `cuda: notApplicable=true, device=metal`; `semantic: .../Contents/Resources/bin/jinggou-semantic`. |
+| Interactive checks (`⌘K`, native picker, Finder drag-drop) | MANUAL | macOS Accessibility permission blocks `osascript` synthetic keystrokes (`error 1002`). Confirmed menu bar has only `JingGou / Edit / Window` (does not intercept `⌘K`). Finder drag-drop wired via MyGo `window.OnFileDrop` → `window.__jgNativeFileDrop`. |
+| Demo video (`docs/media/v0.4.0-demo.mov`) | SKIPPED | Skipped recording full desktop screen to avoid capturing unrelated personal desktop apps in the public repo. |
+
 ## Not Yet Verified (to be updated in later phases)
 
-- Phase 3: Studio UI overhaul (custom controls, Project→Runs tree, command palette, 2-column Studio, Runs table, Viewport embed + postMessage, file browser + preflight)
-- Phase 4: Real MyGo desktop window run & screen capture
 - Phase 5: macOS non-CUDA end-to-end reconstruction (Mesh / 3DGS Brush / Semantic)
 - Phase 6: GitHub Actions CI/CD workflows
 - Unverified platforms on this host: Windows x64 `.exe` / WebView2 / CUDA, Linux desktop / WebKit, macOS Intel (`x86_64`)
