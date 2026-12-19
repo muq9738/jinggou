@@ -269,3 +269,54 @@ exit 0
 		t.Fatalf("expected CUDA component ready with GPU detail, got %+v", status.CUDA)
 	}
 }
+
+func TestRuntimeManagerInstallFailurePreservesRawError(t *testing.T) {
+	binDir := t.TempDir()
+	dataDir := t.TempDir()
+	mgr := NewRuntimeManager(binDir, dataDir, nil)
+	defer mgr.Close()
+
+	// 1. HTTP 404 download error must keep raw detail and NOT set generic be.task.failed as ErrorKey.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "upstream missing", http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	if _, err := mgr.StartInstall(InstallRequest{
+		Component: "brush",
+		Mode:      "download",
+		CustomURL: srv.URL + "/missing-brush.tar.xz",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	res := waitTaskDone(t, mgr)
+	if res.Stage != "failed" {
+		t.Fatalf("expected failed stage, got %+v", res)
+	}
+	if !strings.Contains(res.Error, "404") {
+		t.Fatalf("expected concrete HTTP 404 detail in task.Error, got %q", res.Error)
+	}
+	if res.ErrorKey != "" {
+		t.Fatalf("expected empty ErrorKey for raw error so UI displays concrete detail, got %q", res.ErrorKey)
+	}
+
+	// 2. Corrupt zip import must also preserve raw extraction error.
+	badZip := filepath.Join(t.TempDir(), "corrupt.zip")
+	if err := os.WriteFile(badZip, []byte("not-a-valid-zip"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.StartInstall(InstallRequest{
+		Component: "brush",
+		Mode:      "import-file",
+		Path:      badZip,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	res2 := waitTaskDone(t, mgr)
+	if res2.Stage != "failed" || res2.Error == "" {
+		t.Fatalf("expected failed stage with non-empty error, got %+v", res2)
+	}
+	if res2.ErrorKey != "" {
+		t.Fatalf("expected empty ErrorKey for corrupt zip error, got %q", res2.ErrorKey)
+	}
+}

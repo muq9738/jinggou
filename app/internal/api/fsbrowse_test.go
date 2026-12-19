@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/muq9738/jinggou/app/internal/photoset/photofixture"
 )
@@ -142,6 +143,97 @@ func TestInputPreflightAndThumb(t *testing.T) {
 	}
 	if ct := recThumb.Header().Get("Content-Type"); ct != "image/jpeg" {
 		t.Fatalf("expected image/jpeg, got %q", ct)
+	}
+	firstThumb := append([]byte(nil), recThumb.Body.Bytes()...)
+
+	// Overwrite the same path with a visually different image & different mtime;
+	// thumbnail cache must invalidate and return new JPEG bytes.
+	nextImg := image.NewRGBA(image.Rect(0, 0, 512, 384))
+	for y := 0; y < 384; y++ {
+		for x := 0; x < 512; x++ {
+			nextImg.Set(x, y, color.RGBA{R: 10, G: 210, B: 240, A: 255})
+		}
+	}
+	f2, err := os.Create(thumbSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := jpeg.Encode(f2, nextImg, &jpeg.Options{Quality: 90}); err != nil {
+		f2.Close()
+		t.Fatal(err)
+	}
+	f2.Close()
+	future := time.Now().Add(2 * time.Second)
+	_ = os.Chtimes(thumbSrc, future, future)
+
+	reqThumb2 := httptest.NewRequest(http.MethodGet, "/api/inputs/thumb?path="+strings.ReplaceAll(thumbSrc, " ", "%20"), nil)
+	reqThumb2.RemoteAddr = "127.0.0.1:5555"
+	recThumb2 := httptest.NewRecorder()
+	h.ServeHTTP(recThumb2, reqThumb2)
+	if recThumb2.Code != http.StatusOK {
+		t.Fatalf("expected 200 second thumb, got %d", recThumb2.Code)
+	}
+	if bytes.Equal(firstThumb, recThumb2.Body.Bytes()) {
+		t.Fatalf("expected thumbnail cache to invalidate after file replacement at same path")
+	}
+}
+
+func TestInputPreflightTruncationAndKeyedErrors(t *testing.T) {
+	h := newTestFSHandler(t)
+
+	// Verify keyed error on relative path.
+	relBody, _ := json.Marshal(map[string]string{"path": "relative/path"})
+	reqRel := httptest.NewRequest(http.MethodPost, "/api/inputs/preflight", bytes.NewReader(relBody))
+	reqRel.RemoteAddr = "127.0.0.1:5555"
+	recRel := httptest.NewRecorder()
+	h.ServeHTTP(recRel, reqRel)
+	if recRel.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for relative path, got %d", recRel.Code)
+	}
+	var errPayload map[string]any
+	if err := json.Unmarshal(recRel.Body.Bytes(), &errPayload); err != nil {
+		t.Fatal(err)
+	}
+	if errPayload["code"] != "be.fs.absRequired" {
+		t.Fatalf("expected code be.fs.absRequired, got %+v", errPayload)
+	}
+
+	// Verify truncation signaling when directory exceeds preflightMaxFiles.
+	origMax := preflightMaxFiles
+	preflightMaxFiles = 4
+	t.Cleanup(func() { preflightMaxFiles = origMax })
+
+	dir := t.TempDir()
+	for i := 0; i < 6; i++ {
+		p := filepath.Join(dir, string(rune('a'+i))+".txt")
+		if err := os.WriteFile(p, []byte("hello"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body, _ := json.Marshal(map[string]string{"path": dir})
+	req := httptest.NewRequest(http.MethodPost, "/api/inputs/preflight", bytes.NewReader(body))
+	req.RemoteAddr = "127.0.0.1:5555"
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 preflight, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var pf preflightResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &pf); err != nil {
+		t.Fatal(err)
+	}
+	if !pf.Truncated || pf.MaxFiles != 4 || pf.FileCount != 4 {
+		t.Fatalf("expected truncated=true maxFiles=4 fileCount=4, got %+v", pf)
+	}
+	foundWarn := false
+	for _, w := range pf.Warnings {
+		if w == "preflight.warn.truncated" {
+			foundWarn = true
+			break
+		}
+	}
+	if !foundWarn {
+		t.Fatalf("expected preflight.warn.truncated warning, got %+v", pf.Warnings)
 	}
 }
 

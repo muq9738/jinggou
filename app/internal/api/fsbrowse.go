@@ -5,6 +5,7 @@ import (
 	"container/list"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	_ "image/gif"
@@ -59,27 +60,39 @@ type fsEntry struct {
 }
 
 type preflightResponse struct {
-	Path          string   `json:"path"`
-	Kind          string   `json:"kind"` // dir | video | file
-	PhotoCount    int      `json:"photoCount,omitempty"`
-	OSGBCount     int      `json:"osgbCount,omitempty"`
-	TotalBytes    int64    `json:"totalBytes"`
-	SamplePaths   []string `json:"samplePaths,omitempty"`
-	SampledCount  int      `json:"sampledCount,omitempty"`
-	GPSRatio      float64  `json:"gpsRatio,omitempty"`
-	DroneXMP      bool     `json:"droneXmp,omitempty"`
-	Cameras       []string `json:"cameras,omitempty"`
-	Width         int      `json:"width,omitempty"`
-	Height        int      `json:"height,omitempty"`
-	PreviewData   string   `json:"previewData,omitempty"`
-	Warnings      []string `json:"warnings,omitempty"`
-	FileCount     int      `json:"fileCount,omitempty"`
-	HasMetadata   bool     `json:"hasMetadata,omitempty"`
+	Path           string   `json:"path"`
+	Kind           string   `json:"kind"` // dir | video | file
+	PhotoCount     int      `json:"photoCount,omitempty"`
+	OSGBCount      int      `json:"osgbCount,omitempty"`
+	TotalBytes     int64    `json:"totalBytes"`
+	SamplePaths    []string `json:"samplePaths,omitempty"`
+	SampledCount   int      `json:"sampledCount,omitempty"`
+	GPSSampled     int      `json:"gpsSampled,omitempty"`
+	GPSCount       int      `json:"gpsCount,omitempty"`
+	GPSSampleLimit int      `json:"gpsSampleLimit,omitempty"`
+	GPSRatio       float64  `json:"gpsRatio,omitempty"`
+	DroneXMP       bool     `json:"droneXmp,omitempty"`
+	Cameras        []string `json:"cameras,omitempty"`
+	Width          int      `json:"width,omitempty"`
+	Height         int      `json:"height,omitempty"`
+	PreviewData    string   `json:"previewData,omitempty"`
+	Warnings       []string `json:"warnings,omitempty"`
+	FileCount      int      `json:"fileCount,omitempty"`
+	Truncated      bool     `json:"truncated,omitempty"`
+	MaxFiles       int      `json:"maxFiles,omitempty"`
+	HasMetadata    bool     `json:"hasMetadata,omitempty"`
 }
 
+var (
+	preflightMaxFiles      = 10000
+	preflightMaxGPSSamples = 50
+)
+
 type thumbEntry struct {
-	key  string
-	data []byte
+	key     string
+	modTime int64
+	size    int64
+	data    []byte
 }
 
 type thumbCache struct {
@@ -95,25 +108,33 @@ var globalThumbCache = &thumbCache{
 	order: list.New(),
 }
 
-func (c *thumbCache) get(key string) ([]byte, bool) {
+func (c *thumbCache) get(key string, modTime, size int64) ([]byte, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if el, ok := c.items[key]; ok {
-		c.order.MoveToFront(el)
-		return el.Value.(*thumbEntry).data, true
+		entry := el.Value.(*thumbEntry)
+		if entry.modTime == modTime && entry.size == size {
+			c.order.MoveToFront(el)
+			return entry.data, true
+		}
+		c.order.Remove(el)
+		delete(c.items, key)
 	}
 	return nil, false
 }
 
-func (c *thumbCache) put(key string, data []byte) {
+func (c *thumbCache) put(key string, modTime, size int64, data []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if el, ok := c.items[key]; ok {
 		c.order.MoveToFront(el)
-		el.Value.(*thumbEntry).data = data
+		entry := el.Value.(*thumbEntry)
+		entry.modTime = modTime
+		entry.size = size
+		entry.data = data
 		return
 	}
-	el := c.order.PushFront(&thumbEntry{key: key, data: data})
+	el := c.order.PushFront(&thumbEntry{key: key, modTime: modTime, size: size, data: data})
 	c.items[key] = el
 	for c.order.Len() > c.max {
 		last := c.order.Back()
@@ -185,7 +206,7 @@ func (s *Server) handleFSList(w http.ResponseWriter, r *http.Request) {
 		Exts   []string `json:"exts"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request")
+		writeKeyedError(w, http.StatusBadRequest, "be.fs.invalidRequest", "请求格式无效")
 		return
 	}
 	target := strings.TrimSpace(req.Path)
@@ -196,12 +217,12 @@ func (s *Server) handleFSList(w http.ResponseWriter, r *http.Request) {
 	}
 	clean := filepath.Clean(target)
 	if !filepath.IsAbs(clean) {
-		writeError(w, http.StatusBadRequest, "path must be absolute")
+		writeKeyedError(w, http.StatusBadRequest, "be.fs.absRequired", "路径必须是绝对路径")
 		return
 	}
 	dirEntries, err := os.ReadDir(clean)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeKeyedErrorArgs(w, http.StatusBadRequest, "be.fs.readDirFailed", "无法读取目录："+err.Error(), map[string]string{"err": err.Error()})
 		return
 	}
 	allowedExts := make(map[string]bool)
@@ -280,17 +301,17 @@ func (s *Server) handleInputPreflight(w http.ResponseWriter, r *http.Request) {
 		Path string `json:"path"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request")
+		writeKeyedError(w, http.StatusBadRequest, "be.fs.invalidRequest", "请求格式无效")
 		return
 	}
 	clean := filepath.Clean(strings.TrimSpace(req.Path))
 	if !filepath.IsAbs(clean) {
-		writeError(w, http.StatusBadRequest, "path must be absolute")
+		writeKeyedError(w, http.StatusBadRequest, "be.fs.absRequired", "路径必须是绝对路径")
 		return
 	}
 	info, err := os.Stat(clean)
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeKeyedErrorArgs(w, http.StatusNotFound, "be.fs.notFound", "找不到路径："+err.Error(), map[string]string{"err": err.Error()})
 		return
 	}
 	if !info.IsDir() {
@@ -321,6 +342,11 @@ func (s *Server) handleInputPreflight(w http.ResponseWriter, r *http.Request) {
 	var osgbCount int
 	var fileCount int
 	hasMetadata := false
+	truncated := false
+	maxFiles := preflightMaxFiles
+	if maxFiles <= 0 {
+		maxFiles = 10000
+	}
 
 	_ = filepath.WalkDir(clean, func(p string, d os.DirEntry, werr error) error {
 		if werr != nil {
@@ -336,7 +362,8 @@ func (s *Server) handleInputPreflight(w http.ResponseWriter, r *http.Request) {
 		if d.IsDir() {
 			return nil
 		}
-		if fileCount >= 10000 {
+		if fileCount >= maxFiles {
+			truncated = true
 			return filepath.SkipAll
 		}
 		fileCount++
@@ -366,7 +393,12 @@ func (s *Server) handleInputPreflight(w http.ResponseWriter, r *http.Request) {
 		OSGBCount:   osgbCount,
 		TotalBytes:  totalBytes,
 		FileCount:   fileCount,
+		Truncated:   truncated,
 		HasMetadata: hasMetadata,
+	}
+	if truncated {
+		resp.MaxFiles = maxFiles
+		resp.Warnings = append(resp.Warnings, "preflight.warn.truncated")
 	}
 	if len(photoPaths) > 6 {
 		resp.SamplePaths = append([]string(nil), photoPaths[:6]...)
@@ -375,9 +407,13 @@ func (s *Server) handleInputPreflight(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(jpegPaths) > 0 {
+		sampleLimit := preflightMaxGPSSamples
+		if sampleLimit <= 0 {
+			sampleLimit = 50
+		}
 		step := 1
-		if len(jpegPaths) > 50 {
-			step = len(jpegPaths) / 50
+		if len(jpegPaths) > sampleLimit {
+			step = len(jpegPaths) / sampleLimit
 			if step < 1 {
 				step = 1
 			}
@@ -385,7 +421,7 @@ func (s *Server) handleInputPreflight(w http.ResponseWriter, r *http.Request) {
 		cameras := make(map[string]bool)
 		gpsCount := 0
 		sampled := 0
-		for i := 0; i < len(jpegPaths) && sampled < 50; i += step {
+		for i := 0; i < len(jpegPaths) && sampled < sampleLimit; i += step {
 			meta := photoset.Inspect(jpegPaths[i])
 			if meta.Err != "" {
 				continue
@@ -403,6 +439,9 @@ func (s *Server) handleInputPreflight(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		resp.SampledCount = sampled
+		resp.GPSSampled = sampled
+		resp.GPSCount = gpsCount
+		resp.GPSSampleLimit = sampleLimit
 		if sampled > 0 {
 			resp.GPSRatio = float64(gpsCount) / float64(sampled)
 		}
@@ -410,7 +449,7 @@ func (s *Server) handleInputPreflight(w http.ResponseWriter, r *http.Request) {
 			resp.Cameras = append(resp.Cameras, c)
 		}
 		sort.Strings(resp.Cameras)
-		if resp.PhotoCount > 0 && resp.PhotoCount < 20 {
+		if !truncated && resp.PhotoCount > 0 && resp.PhotoCount < 20 {
 			resp.Warnings = append(resp.Warnings, "preflight.warn.fewPhotos")
 		}
 		if sampled > 0 && gpsCount == 0 {
@@ -428,36 +467,46 @@ func (s *Server) handleInputThumb(w http.ResponseWriter, r *http.Request) {
 	}
 	target := filepath.Clean(strings.TrimSpace(r.URL.Query().Get("path")))
 	if !filepath.IsAbs(target) {
-		writeError(w, http.StatusBadRequest, "path must be absolute")
+		writeKeyedError(w, http.StatusBadRequest, "be.fs.absRequired", "路径必须是绝对路径")
 		return
 	}
-	if cached, ok := globalThumbCache.get(target); ok {
+	info, err := os.Stat(target)
+	if err != nil {
+		writeKeyedErrorArgs(w, http.StatusNotFound, "be.fs.notFound", "找不到文件："+err.Error(), map[string]string{"err": err.Error()})
+		return
+	}
+	modTime := info.ModTime().UnixNano()
+	size := info.Size()
+	etag := fmt.Sprintf(`"%x-%x"`, modTime, size)
+	if cached, ok := globalThumbCache.get(target, modTime, size); ok {
 		w.Header().Set("Content-Type", "image/jpeg")
-		w.Header().Set("Cache-Control", "private, max-age=300")
+		w.Header().Set("ETag", etag)
+		w.Header().Set("Cache-Control", "private, no-cache")
 		_, _ = w.Write(cached)
 		return
 	}
 	f, err := os.Open(target)
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeKeyedErrorArgs(w, http.StatusNotFound, "be.fs.notFound", "找不到文件："+err.Error(), map[string]string{"err": err.Error()})
 		return
 	}
 	defer f.Close()
 	img, _, err := image.Decode(f)
 	if err != nil {
-		writeError(w, http.StatusUnsupportedMediaType, "unable to decode image")
+		writeKeyedError(w, http.StatusUnsupportedMediaType, "be.fs.decodeFailed", "无法解码该图片文件")
 		return
 	}
 	thumb := downscaleNearest(img, 256)
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, thumb, &jpeg.Options{Quality: 78}); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeKeyedErrorArgs(w, http.StatusInternalServerError, "be.fs.encodeFailed", "无法编码缩略图："+err.Error(), map[string]string{"err": err.Error()})
 		return
 	}
 	data := buf.Bytes()
-	globalThumbCache.put(target, data)
+	globalThumbCache.put(target, modTime, size, data)
 	w.Header().Set("Content-Type", "image/jpeg")
-	w.Header().Set("Cache-Control", "private, max-age=300")
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "private, no-cache")
 	_, _ = w.Write(data)
 }
 

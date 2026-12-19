@@ -11,5 +11,6 @@
 __pycache__/
 *.pyc
 /.agent/
+/.agents-debug/
 /.playwright-cli/
 /app/.playwright-cli/

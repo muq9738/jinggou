@@ -76,7 +76,7 @@
 
 <div id="app" class="codex-app">
   <!-- Left Flush Codex Sidebar -->
-  <aside id="codex-sidebar" class="codex-sidebar" aria-label="Tasks &amp; Scenes Sidebar">
+  <aside id="codex-sidebar" class="codex-sidebar" data-i18n-aria="aria.sidebar" aria-label="Tasks &amp; Scenes Sidebar">
     <div class="sidebar-topbar">
       <div class="brand" aria-label="JingGou">
         <span class="brand-tile">
@@ -109,7 +109,7 @@
         </button>
       </div>
 
-      <div class="thread-filter-strip" role="tablist" aria-label="Filter threads">
+      <div class="thread-filter-strip" role="tablist" data-i18n-aria="aria.filterThreads" aria-label="Filter threads">
         <button type="button" class="filter-chip active" data-thread-filter="tasks" data-i18n="sidebar.filterAll">全部</button>
         <button type="button" class="filter-chip" data-thread-filter="conversions" data-i18n="sidebar.filterTiles">瓦片</button>
         <button type="button" class="filter-chip" data-thread-filter="mesh" data-i18n="sidebar.filterMesh">网格</button>
@@ -118,7 +118,7 @@
       </div>
     </div>
 
-    <div id="sidebar-threads" class="sidebar-threads" role="region" aria-label="Task Threads">
+    <div id="sidebar-threads" class="sidebar-threads" role="region" data-i18n-aria="aria.taskThreads" aria-label="Task Threads">
       <div id="threads-active-group" class="thread-group" hidden>
         <div class="thread-group-label">
           <span class="group-pulse"></span>
@@ -140,12 +140,12 @@
 
     <footer class="sidebar-footer">
       <div class="sidebar-pref-row">
-        <div class="seg-track seg-mini" role="group" aria-label="Language">
+        <div class="seg-track seg-mini" role="group" data-i18n-aria="aria.language" aria-label="Language">
           <button type="button" data-lang-choice="zh-CN">简</button>
           <button type="button" data-lang-choice="en">EN</button>
           <button type="button" data-lang-choice="zh-TW">繁</button>
         </div>
-        <div class="seg-track seg-mini" role="group" aria-label="Theme">
+        <div class="seg-track seg-mini" role="group" data-i18n-aria="aria.theme" aria-label="Theme">
           <button type="button" data-theme-choice="dark" data-i18n="theme.dark">深邃</button>
           <button type="button" data-theme-choice="light" data-i18n="theme.light">浅白</button>
           <button type="button" data-theme-choice="system" data-i18n="theme.system">自动</button>
@@ -183,7 +183,7 @@
             <strong data-i18n="app.brand">景构</strong>
           </span>
 
-          <nav class="seg-track workspace-tabs" role="tablist" aria-label="Workspace Tabs">
+          <nav class="seg-track workspace-tabs" role="tablist" data-i18n-aria="aria.workspaceTabs" aria-label="Workspace Tabs">
             <button type="button" role="tab" class="ws-tab active" data-ws-tab="studio" aria-selected="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 17 12 4l8 13H4Z"/><path d="M12 4v13" opacity=".55"/></svg>
               <span data-i18n="ws.studio">创作台</span>
@@ -236,7 +236,7 @@
               </div>
 
               <div class="pipeline-bar">
-                <nav class="seg-track pipeline-tabs" role="tablist" aria-label="Pipeline Selector">
+                <nav class="seg-track pipeline-tabs" role="tablist" data-i18n-aria="aria.pipelineSelector" aria-label="Pipeline Selector">
                   <button type="button" role="tab" class="pipe-tab active" data-pipeline="conversions" aria-selected="true" data-i18n="pipe.conversions">OSGB → 3D Tiles</button>
                   <button type="button" role="tab" class="pipe-tab" data-pipeline="mesh" aria-selected="false" data-i18n="pipe.mesh">实景网格</button>
                   <button type="button" role="tab" class="pipe-tab" data-pipeline="gaussian" aria-selected="false" data-i18n="pipe.gaussian">3D 高斯泼溅</button>
@@ -281,15 +281,15 @@
                     </summary>
                     <div class="advanced-grid">
                       <div class="field"><label for="threads" data-i18n="conv.threads">线程数（0 自动）</label><input id="threads" type="number" min="0" max="64" value="0"></div>
-                      <div class="field"><label for="geometry" data-i18n="conv.geometry">几何编码</label><select id="geometry"><option value="meshopt">Meshopt</option><option value="raw">Raw</option><option value="draco">Draco</option></select></div>
+                      <div class="field"><label for="geometry" data-i18n="conv.geometry">几何编码</label><select id="geometry"><option value="meshopt" data-i18n="opt.geom.meshopt">Meshopt</option><option value="raw" data-i18n="opt.geom.raw">原始</option><option value="draco" data-i18n="opt.geom.draco">Draco</option></select></div>
                       <div class="field"><label for="memoryBudgetMiB" data-i18n="conv.mem">内存预算（MiB）</label><input id="memoryBudgetMiB" type="number" min="0" step="1" value="0"></div>
-                      <div class="field"><label for="dracoSpeed" data-i18n="conv.dracoSpeed">Draco 压缩</label><select id="dracoSpeed"><option value="5">Balanced (5)</option><option value="0">Quality (0)</option><option value="10">Speed (10)</option></select></div>
-                      <div class="field"><label for="textureFormat" data-i18n="conv.textureFormat">纹理编码</label><select id="textureFormat"><option value="original">Original</option><option value="uastc">KTX2 · UASTC</option><option value="etc1s">KTX2 · ETC1S</option></select></div>
-                      <div class="field"><label for="embedTextures" data-i18n="conv.embedTextures">纹理封装</label><select id="embedTextures"><option value="false">External Files</option><option value="true">Embed in GLB</option></select></div>
-                      <div class="field"><label for="rebuildTop" data-i18n="conv.rebuildTop">顶层重建</label><select id="rebuildTop"><option value="false">Keep Original</option><option value="true">Rebuild Top LOD</option></select></div>
+                      <div class="field"><label for="dracoSpeed" data-i18n="conv.dracoSpeed">Draco 压缩</label><select id="dracoSpeed"><option value="5" data-i18n="opt.draco.balanced">均衡 (5)</option><option value="0" data-i18n="opt.draco.quality">高精度 (0)</option><option value="10" data-i18n="opt.draco.speed">高速 (10)</option></select></div>
+                      <div class="field"><label for="textureFormat" data-i18n="conv.textureFormat">纹理编码</label><select id="textureFormat"><option value="original" data-i18n="opt.tex.original">保持原图</option><option value="uastc" data-i18n="opt.tex.uastc">KTX2 · UASTC</option><option value="etc1s" data-i18n="opt.tex.etc1s">KTX2 · ETC1S</option></select></div>
+                      <div class="field"><label for="embedTextures" data-i18n="conv.embedTextures">纹理封装</label><select id="embedTextures"><option value="false" data-i18n="opt.embed.external">外部纹理文件</option><option value="true" data-i18n="opt.embed.glb">内嵌到 GLB</option></select></div>
+                      <div class="field"><label for="rebuildTop" data-i18n="conv.rebuildTop">顶层重建</label><select id="rebuildTop"><option value="false" data-i18n="opt.top.keep">保留原顶层</option><option value="true" data-i18n="opt.top.rebuild">重建顶层 LOD</option></select></div>
                       <div class="field"><label for="topSealDistance" data-i18n="conv.topSeal">焊缝距离（m）</label><input id="topSealDistance" type="number" min="0" max="2" step="0.05" value="2"></div>
-                      <div class="field"><label for="srs" data-i18n="conv.srs">空间坐标系</label><input id="srs" type="text" placeholder="Auto"></div>
-                      <div class="field"><label for="origin" data-i18n="conv.origin">模型原点</label><input id="origin" type="text" placeholder="Auto"></div>
+                      <div class="field"><label for="srs" data-i18n="conv.srs">空间坐标系</label><input id="srs" type="text" data-i18n-placeholder="common.auto" placeholder="自动"></div>
+                      <div class="field"><label for="origin" data-i18n="conv.origin">模型原点</label><input id="origin" type="text" data-i18n-placeholder="common.auto" placeholder="自动"></div>
                     </div>
                   </details>
 
@@ -325,19 +325,19 @@
                     <div class="field">
                       <label for="mesh-quality" data-i18n="mesh.qualityLabel">重建质量档位</label>
                       <select id="mesh-quality">
-                        <option value="quick">Quick · 1,600 px · 2K Atlas</option>
-                        <option value="balanced">Balanced · 2,048 px · 4K Multi-Atlas</option>
-                        <option value="standard" selected>Standard · 2,560 px · 4K Multi-Atlas</option>
-                        <option value="high">High · 3,200 px · 4K Multi-Atlas</option>
+                        <option value="quick" data-i18n="opt.meshQ.quick">快速 · 1,600 px · 2K 图集</option>
+                        <option value="balanced" data-i18n="opt.meshQ.balanced">均衡 · 2,048 px · 4K 多图集</option>
+                        <option value="standard" selected data-i18n="opt.meshQ.standard">标准 · 2,560 px · 4K 多图集</option>
+                        <option value="high" data-i18n="opt.meshQ.high">高清 · 3,200 px · 4K 多图集</option>
                       </select>
                     </div>
                     <div class="field">
                       <label for="mesh-texture-enhance" data-i18n="mesh.texLabel">贴图清晰度增强</label>
                       <select id="mesh-texture-enhance">
-                        <option value="auto" selected>Auto (Deblur + 2× Upscale)</option>
-                        <option value="standard">Standard (Anti-Blur)</option>
-                        <option value="upscale">Strong (Deblur + 2×)</option>
-                        <option value="off">Off (Raw Views)</option>
+                        <option value="auto" selected data-i18n="opt.texEnh.auto">自动（去模糊 + 2× 超分）</option>
+                        <option value="standard" data-i18n="opt.texEnh.standard">标准（去模糊）</option>
+                        <option value="upscale" data-i18n="opt.texEnh.upscale">强力（去模糊 + 2× 超分）</option>
+                        <option value="off" data-i18n="opt.texEnh.off">关闭（原始视角）</option>
                       </select>
                     </div>
                   </div>
@@ -346,10 +346,10 @@
                     <label class="inline-check" for="mesh-semantic"><input type="checkbox" id="mesh-semantic"> <span data-i18n="mesh.semanticCheck">建模完成后执行本地三维智能解译</span></label>
                     <small data-i18n="mesh.semanticHint">基于原生 C++20 / Metal / CUDA 离线引擎，增量运行且不修改原始网格。</small>
                     <div id="mesh-semantic-options" class="semantic-suboptions" hidden>
-                      <select id="mesh-semantic-backend" aria-label="Semantic Preset">
-                        <option value="balanced" selected>Balanced (~50s · Recommended)</option>
-                        <option value="detailed">Detailed Multi-View (Peak Edge Detail)</option>
-                        <option value="quick">Quick Scan (~30s)</option>
+                      <select id="mesh-semantic-backend" data-i18n-aria="aria.semanticPreset" aria-label="Semantic Preset">
+                        <option value="balanced" selected data-i18n="opt.semPreset.balanced">均衡（约 50s · 推荐）</option>
+                        <option value="detailed" data-i18n="opt.semPreset.detailed">精细多视角（边缘细节最佳）</option>
+                        <option value="quick" data-i18n="opt.semPreset.quick">快速关键帧扫描（约 30s）</option>
                       </select>
                       <label class="inline-check" for="mesh-semantic-export"><input type="checkbox" id="mesh-semantic-export" checked> <span data-i18n="mesh.semanticExport">自动导出勘测台账（CSV / GeoJSON / DXF）</span></label>
                     </div>
@@ -386,10 +386,10 @@
                     <div class="field">
                       <label for="gaussian-quality" data-i18n="gs.qualityLabel">训练质量档位</label>
                       <select id="gaussian-quality">
-                        <option value="quick">Quick · 1,280 px · max 3,000 steps</option>
-                        <option value="balanced" selected>Balanced · 1,600 px · max 4,200 steps</option>
-                        <option value="standard">Standard · 1,920 px · up to 10,000 steps</option>
-                        <option value="high">High · 2,400 px · up to 20,000 steps</option>
+                        <option value="quick" data-i18n="opt.gsQ.quick">快速 · 1,280 px · 最多 3,000 步</option>
+                        <option value="balanced" selected data-i18n="opt.gsQ.balanced">均衡 · 1,600 px · 最多 4,200 步</option>
+                        <option value="standard" data-i18n="opt.gsQ.standard">标准 · 1,920 px · 最高 10,000 步</option>
+                        <option value="high" data-i18n="opt.gsQ.high">高清 · 2,400 px · 最高 20,000 步</option>
                       </select>
                       <small data-i18n="gs.qualityNote">均衡档兼具速度与细节；标准/高清档适合精细立面与屋檐。</small>
                     </div>
@@ -404,10 +404,10 @@
                     <label class="inline-check" for="gaussian-semantic"><input type="checkbox" id="gaussian-semantic"> <span data-i18n="gs.semanticCheck">训练后自动运行本地三维智能解译</span></label>
                     <small data-i18n="gs.semanticHint">全流程离线运行于本机 GPU/CPU，不改变原始高斯文件。</small>
                     <div id="gaussian-semantic-options" class="semantic-suboptions" hidden>
-                      <select id="gaussian-semantic-backend" aria-label="Semantic Preset">
-                        <option value="balanced" selected>Balanced (~50s · Recommended)</option>
-                        <option value="detailed">Detailed Multi-View (Peak Edge Detail)</option>
-                        <option value="quick">Quick Scan (~30s)</option>
+                      <select id="gaussian-semantic-backend" data-i18n-aria="aria.semanticPreset" aria-label="Semantic Preset">
+                        <option value="balanced" selected data-i18n="opt.semPreset.balanced">均衡（约 50s · 推荐）</option>
+                        <option value="detailed" data-i18n="opt.semPreset.detailed">精细多视角（边缘细节最佳）</option>
+                        <option value="quick" data-i18n="opt.semPreset.quick">快速关键帧扫描（约 30s）</option>
                       </select>
                       <label class="inline-check" for="gaussian-semantic-export"><input type="checkbox" id="gaussian-semantic-export" checked> <span data-i18n="gs.semanticExport">自动生成勘测台账与 3DGS 单体资产包</span></label>
                     </div>
@@ -443,7 +443,7 @@
                       <button id="video-clear" type="button" class="ghost-btn" disabled data-i18n="video.clearRegion">清除选区</button>
                     </div>
                     <p class="opt-hint" data-i18n="video.targetHint">可在首帧画面拖拽选框指定重点清晰度目标，留空则全局评价。</p>
-                    <canvas id="video-canvas" aria-label="First Frame Region"></canvas>
+                    <canvas id="video-canvas" data-i18n-aria="aria.firstFrameRegion" aria-label="First Frame Region"></canvas>
                   </div>
                   <div class="composer-foot">
                     <span id="video-status" class="message" role="status" aria-live="polite"></span>
@@ -487,7 +487,7 @@
               </div>
             </div>
 
-            <aside id="studio-context" class="studio-context" aria-label="Workspace Context">
+            <aside id="studio-context" class="studio-context" data-i18n-aria="aria.workspaceContext" aria-label="Workspace Context">
               <div class="ctx-card">
                 <div class="ctx-card-head">
                   <h3 data-i18n="preflight.title">输入预检</h3>
@@ -522,7 +522,7 @@
             <div class="viewport-toolbar">
               <div class="vp-select-wrap">
                 <label for="viewport-scene-select" data-i18n="vp.sceneLabel">当前场景</label>
-                <select id="viewport-scene-select" aria-label="Select 3D scene"></select>
+                <select id="viewport-scene-select" data-i18n-aria="aria.selectScene" aria-label="Select 3D scene"></select>
               </div>
               <div class="vp-actions">
                 <button type="button" id="viewport-details-btn" class="ghost-btn" disabled data-i18n="vp.details" data-i18n-title="vp.detailsTitle">检视详情</button>
@@ -531,7 +531,7 @@
               </div>
             </div>
             <div class="viewport-canvas-wrap">
-              <iframe id="preview-frame" title="JingGou 3D Viewport" allowfullscreen hidden></iframe>
+              <iframe id="preview-frame" data-i18n-title="aria.viewportFrame" title="JingGou 3D Viewport" allowfullscreen hidden></iframe>
               <div id="viewport-empty" class="viewport-empty">
                 <div class="empty-emblem">
                   <svg width="40" height="40" aria-hidden="true"><use href="#jg-logo-3d"/></svg>
@@ -550,7 +550,7 @@
           <section id="tab-runs" class="tab-panel runs-stage" hidden>
             <div class="stage-inner">
               <div class="runs-header">
-                <nav class="seg-track runs-filter-tabs" role="tablist" aria-label="Filter Runs">
+                <nav class="seg-track runs-filter-tabs" role="tablist" data-i18n-aria="aria.filterRuns" aria-label="Filter Runs">
                   <button type="button" class="filter-tab active" data-runs-filter="tasks" data-i18n="sidebar.filterAll">全部</button>
                   <button type="button" class="filter-tab" data-runs-filter="conversions" data-i18n="kind.conversion">格式转换</button>
                   <button type="button" class="filter-tab" data-runs-filter="mesh" data-i18n="kind.mesh">实景网格</button>
@@ -597,15 +597,15 @@
                     <span id="gr-summary-badge" class="chip" data-i18n="settings.checking">检测中</span>
                   </div>
                   <div class="gr-head-actions">
-                    <div class="seg-track seg-mini" role="tablist" aria-label="Engine Filter">
+                    <div class="seg-track seg-mini" role="tablist" data-i18n-aria="aria.engineFilter" aria-label="Engine Filter">
                       <button type="button" class="filter-chip active" data-gr-filter="all" data-i18n="gr.filterAll">全部组件 (7)</button>
                       <button type="button" class="filter-chip" data-gr-filter="mesh" data-i18n="gr.filterMesh">实景网格</button>
                       <button type="button" class="filter-chip" data-gr-filter="gaussian" data-i18n="gr.filterGs">高斯泼溅</button>
                     </div>
-                    <select id="gr-pip-mirror" aria-label="PyPI Mirror">
-                      <option value="https://pypi.tuna.tsinghua.edu.cn/simple">TUNA PyPI</option>
-                      <option value="https://mirrors.aliyun.com/pypi/simple/">Aliyun PyPI</option>
-                      <option value="https://pypi.org/simple">Official PyPI</option>
+                    <select id="gr-pip-mirror" data-i18n-aria="aria.pypiMirror" aria-label="PyPI Mirror">
+                      <option value="https://pypi.tuna.tsinghua.edu.cn/simple" data-i18n="opt.pypi.tuna">清华 TUNA 镜像</option>
+                      <option value="https://mirrors.aliyun.com/pypi/simple/" data-i18n="opt.pypi.aliyun">阿里云 PyPI 镜像</option>
+                      <option value="https://pypi.org/simple" data-i18n="opt.pypi.official">官方 PyPI 源</option>
                     </select>
                     <button type="button" id="gr-bundle-import" class="secondary-btn" data-i18n="gr.importBundle">导入离线包 (.zip)</button>
                     <button type="button" id="gr-probe" class="secondary-btn" data-i18n="gr.reprobe">重新检测</button>
@@ -629,7 +629,7 @@
                       <p id="gr-py-detail"></p>
                     </div>
                     <div class="gr-actions">
-                      <select id="gr-sys-python" class="gr-sys-select" hidden aria-label="System Python"></select>
+                      <select id="gr-sys-python" class="gr-sys-select" hidden data-i18n-aria="aria.systemPython" aria-label="System Python"></select>
                       <button type="button" id="gr-py-system" class="primary-cta" data-i18n="gr.pySysBtn">用本机 Python 安装</button>
                       <button type="button" id="gr-py-portable" class="secondary-btn" data-i18n="gr.pyPortBtn">下载便携 Python</button>
                       <button type="button" id="gr-py-pick" class="secondary-btn" data-i18n="gr.pyPickBtn">选择已有 Python</button>
@@ -713,21 +713,21 @@
                 <details class="gr-advanced">
                   <summary data-i18n="gr.advancedTitle">高级二进制路径与硬件加速器覆写</summary>
                   <form id="gr-adv-form" class="gr-adv-grid" autocomplete="off">
-                    <label>Runtime Dir<input id="gr-adv-runtimedir" type="text"></label>
+                    <label><span data-i18n="gr.adv.runtimeDir">组件存放目录</span><input id="gr-adv-runtimedir" type="text"></label>
                     <label>Python<input id="gr-adv-python" type="text"></label>
                     <label>Brush<input id="gr-adv-brush" type="text"></label>
                     <label>COLMAP<input id="gr-adv-colmap" type="text"></label>
-                    <label>OpenMVS Dir<input id="gr-adv-openmvs" type="text"></label>
+                    <label><span data-i18n="gr.adv.openmvsDir">OpenMVS 目录</span><input id="gr-adv-openmvs" type="text"></label>
                     <label>texrecon<input id="gr-adv-texrecon" type="text"></label>
-                    <label>External MVS Tool<input id="gr-adv-mvstool" type="text"></label>
-                    <label>orbit_visibility Lib<input id="gr-adv-orbit" type="text"></label>
-                    <label>Semantic Models Dir<input id="gr-adv-semantic-models" type="text"></label>
-                    <label>Native Semantic Bin (jinggou-semantic)<input id="gr-adv-semantic-bin" type="text"></label>
-                    <label>Semantic Device<select id="gr-adv-semantic-device"><option value="">Auto (Metal/CoreML / CUDA/TRT / CPU)</option><option value="metal">Apple Metal + CoreML</option><option value="cuda">NVIDIA CUDA + TensorRT</option><option value="cpu">CPU SIMD</option></select></label>
-                    <label>Legacy Python Semantic<input id="gr-adv-semantic-python" type="text"></label>
+                    <label><span data-i18n="gr.adv.externalMvs">外部 MVS 工具</span><input id="gr-adv-mvstool" type="text"></label>
+                    <label><span data-i18n="gr.adv.orbitLib">orbit_visibility 动态库</span><input id="gr-adv-orbit" type="text"></label>
+                    <label><span data-i18n="gr.adv.semanticModels">语义模型目录</span><input id="gr-adv-semantic-models" type="text"></label>
+                    <label><span data-i18n="gr.adv.semanticBin">原生语义引擎 (jinggou-semantic)</span><input id="gr-adv-semantic-bin" type="text"></label>
+                    <label><span data-i18n="gr.adv.semanticDevice">语义加速设备</span><select id="gr-adv-semantic-device"><option value="" data-i18n="gr.adv.devAuto">自动（Metal/CoreML / CUDA/TRT / CPU）</option><option value="metal" data-i18n="gr.adv.devMetal">Apple Metal + CoreML</option><option value="cuda" data-i18n="gr.adv.devCuda">NVIDIA CUDA + TensorRT</option><option value="cpu" data-i18n="gr.adv.devCpu">CPU SIMD</option></select></label>
+                    <label><span data-i18n="gr.adv.legacyPythonSem">兼容 Python 语义环境</span><input id="gr-adv-semantic-python" type="text"></label>
                     <div class="gr-adv-checks">
-                      <label class="inline-check"><input id="gr-adv-guided" type="checkbox"> brushGuided (BRUSH_PHOTO_TARGETS)</label>
-                      <label class="inline-check"><input id="gr-adv-separate" type="checkbox"> separatePriors</label>
+                      <label class="inline-check"><input id="gr-adv-guided" type="checkbox"> <span data-i18n="gr.adv.brushGuided">航拍视图引导 (BRUSH_PHOTO_TARGETS)</span></label>
+                      <label class="inline-check"><input id="gr-adv-separate" type="checkbox"> <span data-i18n="gr.adv.separatePriors">分离几何先验 (separatePriors)</span></label>
                     </div>
                     <div class="gr-adv-foot">
                       <button type="button" id="gr-semantic-system" class="secondary-btn" data-i18n="gr.semSysPy">Python 语义环境</button>
@@ -816,7 +816,7 @@
         </main>
 
         <!-- Right Collapsible Codex Inspector Split-Pane -->
-        <aside id="inspector-pane" class="inspector-pane" aria-label="Task Inspector" hidden>
+        <aside id="inspector-pane" class="inspector-pane" data-i18n-aria="aria.taskInspector" aria-label="Task Inspector" hidden>
           <header class="inspector-header">
             <div class="insp-title-wrap">
               <span id="detail-kind" class="insp-kind-tag" hidden></span>
@@ -827,7 +827,7 @@
             </button>
           </header>
 
-          <nav class="seg-track insp-tabs" role="tablist" aria-label="Inspector Sections">
+          <nav class="seg-track insp-tabs" role="tablist" data-i18n-aria="aria.inspectorSections" aria-label="Inspector Sections">
             <button type="button" role="tab" class="insp-tab active" data-insp-tab="overview" aria-selected="true" data-i18n="insp.tabOverview">概览</button>
             <button type="button" role="tab" class="insp-tab" data-insp-tab="console" aria-selected="false" data-i18n="insp.tabConsole">控制台</button>
             <button type="button" role="tab" class="insp-tab" data-insp-tab="artifacts" aria-selected="false" data-i18n="insp.tabArtifacts">产物</button>
@@ -841,12 +841,12 @@
             <div id="inspector-overview" class="insp-pane" hidden></div>
             <div id="inspector-console" class="insp-pane insp-console-pane" hidden>
               <div class="log-toolbar">
-                <select id="log-level" aria-label="Log Level">
-                  <option value="all">All Logs</option>
-                  <option value="warn">Warnings+</option>
-                  <option value="error">Errors</option>
+                <select id="log-level" data-i18n-aria="aria.logLevel" aria-label="Log Level">
+                  <option value="all" data-i18n="opt.log.all">全部日志</option>
+                  <option value="warn" data-i18n="opt.log.warn">警告及以上</option>
+                  <option value="error" data-i18n="opt.log.error">仅错误</option>
                 </select>
-                <button type="button" id="log-copy" class="ghost-btn">Copy</button>
+                <button type="button" id="log-copy" class="ghost-btn" data-i18n="common.copy">复制</button>
               </div>
               <pre id="log" class="log"></pre>
             </div>
@@ -887,8 +887,8 @@
 
 <dialog id="drop-dialog" class="dialog small" aria-labelledby="drop-dialog-title">
   <div class="dialog-head">
-    <div><span class="dialog-kicker">Smart Intake</span><h2 id="drop-dialog-title" data-i18n="drop.chooseAction">已识别拖入路径，请选择新建任务类型</h2></div>
-    <button type="button" class="chrome-icon-btn" data-close="drop-dialog" aria-label="Close">×</button>
+    <div><span class="dialog-kicker" data-i18n="drop.kicker">智能导入</span><h2 id="drop-dialog-title" data-i18n="drop.chooseAction">已识别拖入路径，请选择新建任务类型</h2></div>
+    <button type="button" class="chrome-icon-btn" data-close="drop-dialog" data-i18n-aria="common.close" aria-label="Close">×</button>
   </div>
   <div class="dialog-body">
     <code id="drop-path-preview" class="drop-path-preview"></code>
@@ -899,8 +899,8 @@
 
 <dialog id="error-dialog" class="dialog small" aria-labelledby="error-title">
   <div class="dialog-head">
-    <h2 id="error-title">Notice</h2>
-    <button type="button" class="chrome-icon-btn" data-close="error-dialog" aria-label="Close">×</button>
+    <h2 id="error-title" data-i18n="common.notice">提示</h2>
+    <button type="button" class="chrome-icon-btn" data-close="error-dialog" data-i18n-aria="common.close" aria-label="Close">×</button>
   </div>
   <div class="dialog-body"><p id="error-body" class="error-text"></p></div>
   <div class="dialog-foot"><button type="button" class="primary-cta" data-close="error-dialog" data-i18n="confirm.yes">确认</button></div>

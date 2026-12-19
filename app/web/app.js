@@ -449,6 +449,7 @@ const PIPELINE_INPUT_IDS = {
 let cachedRuntimeStatus = null
 let preflightTimer = null
 let preflightReqSeq = 0
+let preflightAbort = null
 const RECENT_INPUTS_KEY = 'jinggou.recentInputs'
 
 function rememberRecentInput(path) {
@@ -573,28 +574,52 @@ function renderStudioContext() {
 
 function scheduleStudioPreflight() {
   clearTimeout(preflightTimer)
+  const seq = ++preflightReqSeq
+  if (preflightAbort) {
+    try { preflightAbort.abort() } catch {}
+    preflightAbort = null
+  }
+  const box = $('#studio-preflight')
+  const sel = PIPELINE_INPUT_IDS[state.pipeline] || '#input'
+  const immediateRaw = ($(sel)?.value || '').trim()
+  if (!immediateRaw || !(/^(\/|[A-Za-z]:[\\/])/.test(immediateRaw))) {
+    if (box) renderPreflightCard(box, null)
+    return
+  }
   preflightTimer = setTimeout(async () => {
-    const box = $('#studio-preflight')
-    if (!box) return
-    const sel = PIPELINE_INPUT_IDS[state.pipeline] || '#input'
-    const raw = ($(sel)?.value || '').trim()
+    if (seq !== preflightReqSeq) return
+    const targetBox = $('#studio-preflight')
+    if (!targetBox) return
+    const curSel = PIPELINE_INPUT_IDS[state.pipeline] || '#input'
+    const raw = ($(curSel)?.value || '').trim()
     if (!raw || !(/^(\/|[A-Za-z]:[\\/])/.test(raw))) {
-      renderPreflightCard(box, null)
+      renderPreflightCard(targetBox, null)
       return
     }
-    const seq = ++preflightReqSeq
+    const controller = new AbortController()
+    preflightAbort = controller
     try {
-      const pf = await api('/api/inputs/preflight', { method: 'POST', body: JSON.stringify({ path: raw }) })
+      const pf = await api('/api/inputs/preflight', {
+        method: 'POST',
+        body: JSON.stringify({ path: raw }),
+        signal: controller.signal,
+      })
       if (seq !== preflightReqSeq) return
-      renderPreflightCard(box, pf, { withToken })
-    } catch {
-      if (seq === preflightReqSeq) renderPreflightCard(box, null)
+      const latestRaw = ($(PIPELINE_INPUT_IDS[state.pipeline] || '#input')?.value || '').trim()
+      if (latestRaw !== raw) return
+      renderPreflightCard(targetBox, pf, { withToken })
+    } catch (err) {
+      if (err?.name === 'AbortError') return
+      if (seq === preflightReqSeq) renderPreflightCard(targetBox, null)
+    } finally {
+      if (preflightAbort === controller) preflightAbort = null
     }
   }, 260)
 }
 
 $('#ctx-open-engines')?.addEventListener('click', () => switchWorkspaceTab('runtime'))
 for (const sel of Object.values(PIPELINE_INPUT_IDS)) {
+  $(sel)?.addEventListener('input', scheduleStudioPreflight)
   $(sel)?.addEventListener('change', () => { rememberRecentInput($(sel)?.value); scheduleStudioPreflight(); renderStudioRecent() })
   $(sel)?.addEventListener('blur', scheduleStudioPreflight)
 }
@@ -1177,8 +1202,19 @@ window.addEventListener('message', event => {
   if (!msg || typeof msg !== 'object') return
   if (msg.type === 'jg:ready') {
     sendViewportBridgePrefs()
-  } else if (msg.type === 'jg:selection' && state.viewportJobId && !state.inspectorOpen) {
-    openDetail(state.viewportJobId, 'job')
+  } else if (msg.type === 'jg:selection') {
+    state.viewportSelection = msg.selection || null
+    if (state.viewportSelection && state.viewportJobId) {
+      if (!state.inspectorOpen || state.selected !== state.viewportJobId) {
+        openDetail(state.viewportJobId, 'job')
+      } else {
+        const current = state.jobs.get(state.selected)
+        if (current) renderDetail(current)
+      }
+    } else if (state.inspectorOpen && state.selected && state.selected === state.viewportJobId) {
+      const current = state.jobs.get(state.selected)
+      if (current) renderDetail(current)
+    }
   }
 })
 
@@ -1796,6 +1832,38 @@ function renderDetail(job) {
   time.textContent = elapsed(job)
   status.append(badge, time, ...jobActions(job))
   ov.append(status)
+
+  if (state.viewportSelection && state.viewportJobId === job.id) {
+    const sel = state.viewportSelection
+    const selCard = document.createElement('div')
+    selCard.className = 'semantic-summary-card'
+    const head = document.createElement('div')
+    head.className = 'sem-card-head'
+    const title = document.createElement('strong')
+    title.textContent = t('insp.vpSelectionTitle')
+    const countBadge = document.createElement('span')
+    countBadge.className = 'chip ready'
+    countBadge.textContent = sel.count > 1
+      ? t('insp.vpSelectionMulti', { count: sel.count })
+      : [sel.objectId, sel.classLabel].filter(Boolean).join(' · ')
+    head.append(title, countBadge)
+    selCard.append(head)
+    if (sel.count === 1 && (sel.areaM2 > 0 || sel.confidence > 0)) {
+      const meta = document.createElement('p')
+      meta.className = 'note'
+      meta.textContent = t('sem.sel.metricsShort', {
+        area: Number(sel.areaM2 || 0).toFixed(1),
+        conf: (Number(sel.confidence || 0) * 100).toFixed(0),
+      })
+      selCard.append(meta)
+    } else if (sel.count > 1 && sel.objectId) {
+      const meta = document.createElement('p')
+      meta.className = 'note'
+      meta.textContent = sel.objectId
+      selCard.append(meta)
+    }
+    ov.append(selCard)
+  }
 
   if (job.state === 'succeeded') {
     const pActs = document.createElement('div')

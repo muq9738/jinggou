@@ -8,6 +8,7 @@ import (
 )
 
 func TestFindUsesExtraDirsAndRequiresExecutable(t *testing.T) {
+	t.Setenv("JINGGOU_NO_SYSTEM_TOOLS", "")
 	dir := t.TempDir()
 	origExtra := extraDirs
 	extraDirs = []string{dir}
@@ -37,6 +38,7 @@ func TestFindUsesExtraDirsAndRequiresExecutable(t *testing.T) {
 }
 
 func TestFindUsesPATHBeforeExtraDirs(t *testing.T) {
+	t.Setenv("JINGGOU_NO_SYSTEM_TOOLS", "")
 	pathDir := t.TempDir()
 	extraDir := t.TempDir()
 	origExtra := extraDirs
@@ -61,6 +63,7 @@ func TestFindUsesPATHBeforeExtraDirs(t *testing.T) {
 }
 
 func TestFindInSubdir(t *testing.T) {
+	t.Setenv("JINGGOU_NO_SYSTEM_TOOLS", "")
 	dir := t.TempDir()
 	sub := filepath.Join(dir, "OpenMVS")
 	if err := os.MkdirAll(sub, 0755); err != nil {
@@ -118,5 +121,25 @@ func TestDirsForOSAndInstallHints(t *testing.T) {
 	}
 	if got := installHintForOS("darwin", "arm64", "texrecon"); got != "bash app/scripts/build-texrecon.sh" {
 		t.Fatalf("unexpected texrecon hint: %q", got)
+	}
+}
+
+func TestFindRespectsNoSystemToolsEnv(t *testing.T) {
+	pathDir := t.TempDir()
+	origExtra := extraDirs
+	extraDirs = nil
+	t.Cleanup(func() { extraDirs = origExtra })
+
+	t.Setenv("PATH", pathDir)
+	t.Setenv("JINGGOU_NO_SYSTEM_TOOLS", "1")
+	name := "jg-isolated-tool"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(pathDir, name), []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if got := Find("jg-isolated-tool"); got != "" {
+		t.Fatalf("expected empty result under JINGGOU_NO_SYSTEM_TOOLS=1, got %q", got)
 	}
 }

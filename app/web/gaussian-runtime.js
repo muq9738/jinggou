@@ -410,8 +410,9 @@ export function setupGaussianRuntime({ api, notify, getConfig, onConfigUpdated }
       const bytesText = task.downloadedBytes
         ? (task.totalBytes > 0 ? `${formatBytes(task.downloadedBytes)} / ${formatBytes(task.totalBytes)}` : formatBytes(task.downloadedBytes))
         : ''
+      const errText = task.error ? tBackend(task, 'error') : ''
       $('#gr-task-title').textContent = task.error
-        ? t('gr.taskFailed', { err: tBackend(task, 'error') })
+        ? (task.stage === 'canceled' ? errText : t('gr.taskFailed', { err: errText }))
         : [tBackend(task, 'message') || t('gr.taskWorking'), bytesText, pct > 0 ? `${pct}%` : ''].filter(Boolean).join(' · ')
       $('#gr-task-title').className = task.error ? 'gr-task-title error' : task.done ? 'gr-task-title ok' : 'gr-task-title'
       const barWrap = $('#gr-task-bar-wrap')

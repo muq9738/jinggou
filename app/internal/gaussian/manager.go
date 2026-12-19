@@ -224,7 +224,7 @@ func (m *RuntimeManager) SaveSettings(cfg RuntimeSettings) (RuntimeStatus, error
 			return RuntimeStatus{}, codedErr("be.settings.runtimeDirAbs", "组件存放目录必须是绝对路径", nil, nil)
 		}
 		if err := os.MkdirAll(cfg.RuntimeDir, 0700); err != nil {
-			return RuntimeStatus{}, codedErr("be.settings.runtimeDirCreate", "无法创建组件存放目录", nil, err)
+			return RuntimeStatus{}, codedErr("be.settings.runtimeDirCreate", "无法创建组件存放目录：{detail}", MsgArgs{"detail": err.Error()}, err)
 		}
 	}
 	prev, _ := LoadRuntimeSettings(m.dataDir)
@@ -844,7 +844,8 @@ func (m *RuntimeManager) runInstall(ctx context.Context, req InstallRequest) {
 					m.task.ErrorKey = key
 					m.task.ErrorArgs = cloneArgs(args)
 				} else {
-					m.task.ErrorKey = "be.task.failed"
+					m.task.ErrorKey = ""
+					m.task.ErrorArgs = nil
 				}
 				m.task.Message = "安装失败"
 				m.task.MessageKey = "be.task.failed"

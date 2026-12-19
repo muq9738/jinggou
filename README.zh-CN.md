@@ -87,7 +87,7 @@ ctest --test-dir native/build --output-on-failure
 - [x] **v0.4 — JingGou Studio 旗舰版**：
   - Codex 风格三栏分屏工作台与 3D 立体标志 + 原生无框窗口质感 + 自定义表单控件、Project → Runs 项目树、命令面板（`⌘K`）、双栏创作台与工作区上下文/EXIF 预检、本机文件浏览器及前后端 100% 三语（简体 / English / 繁體）覆盖
   - 嵌入式三维视口去重（`?embed=1` + `postMessage` 联动 + 摄影棚三色背景切换）+ 离线 3D 实景测距（`viewer-measure.js`）
-  - 跨平台本地照片/MP4 **实景网格（COLMAP / OpenMVS / texrecon / TextureMesh）** 与 **3D 高斯泼溅（Brush Metal/Vulkan / CUDA gsplat）** + 系统 `PATH`/Homebrew 自动探测 + GitHub Actions 三端 CI/Release 闭环（已完成 macOS arm64 非 CUDA 端到端实测，详见 [`docs/release-verification-v0.4.0.md`](docs/release-verification-v0.4.0.md)）
+  - 跨平台本地照片/MP4 **实景网格（COLMAP / OpenMVS / texrecon / TextureMesh）** 与 **3D 高斯泼溅（Brush Metal/Vulkan / CUDA gsplat）** + 系统 `PATH`/Homebrew 自动探测 + 本机 macOS DMG 与 Windows x64（`llvm-mingw`/NSIS/Wine）安装包实测验证 + 轻量 Linux 单元测试 CI（详见 [`docs/release-verification-v0.4.0.md`](docs/release-verification-v0.4.0.md)）
   - 零 Python 原生 **C++20 / Metal / CUDA 三维语义引擎与交互工作台**（[`docs/semantic-assets.md`](docs/semantic-assets.md)），支持 3D 划线拆分、纯净底图剥离与 CSV / GeoJSON / DXF 勘测导出
 
 ## 许可证

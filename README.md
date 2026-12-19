@@ -79,7 +79,7 @@ See [`native/SPEC.md`](native/SPEC.md) and [`native/README.md`](native/README.md
 - [x] **v0.4 — JingGou Studio Flagship**:
   - Codex-style 3-pane split command center + 3D sculptural emblem + `TitleBarHiddenInset` / `VibrancyUnderWindow` shell + custom controls, Project → Runs sidebar tree, Command Palette (`⌘K`), two-column Studio with Workspace Context / EXIF Preflight, loopback File Browser, and 100% trilingual (`zh-CN` / `en` / `zh-TW`) backend & frontend i18n
   - Interactive 3D surface measurement (`viewer-measure.js`) + deduplicated embedded 3D viewports (`?embed=1` + `postMessage` bridge, `Obsidian` / `Twilight` / `Porcelain` studio backdrops)
-  - Cross-platform local photo/MP4 **Textured Mesh** (`COLMAP` / `OpenMVS` / `texrecon` / `TextureMesh`) + **3D Gaussian Splatting** (`Brush` Metal/Vulkan / CUDA `gsplat`) + system `PATH`/Homebrew auto-discovery + GitHub Actions CI & Release workflows (end-to-end macOS arm64 non-CUDA verified; see [`docs/release-verification-v0.4.0.md`](docs/release-verification-v0.4.0.md))
+  - Cross-platform local photo/MP4 **Textured Mesh** (`COLMAP` / `OpenMVS` / `texrecon` / `TextureMesh`) + **3D Gaussian Splatting** (`Brush` Metal/Vulkan / CUDA `gsplat`) + system `PATH`/Homebrew auto-discovery + local macOS DMG & Windows x64 (`llvm-mingw`/NSIS/Wine) installer verification + lightweight Linux unit-test CI (see [`docs/release-verification-v0.4.0.md`](docs/release-verification-v0.4.0.md))
   - Zero-Python native **C++20 / Metal / CUDA 3D Semantic Engine & Studio** ([`docs/semantic-assets.md`](docs/semantic-assets.md)) with lossless semantic glTF / 3D Tiles 1.1, 3D cut-line splitting, and CSV / GeoJSON / DXF survey exports
 
 ## License

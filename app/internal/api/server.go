@@ -729,6 +729,17 @@ func writeKeyedError(w http.ResponseWriter, status int, key, zh string) {
 	})
 }
 
+func writeKeyedErrorArgs(w http.ResponseWriter, status int, key, zh string, args map[string]string) {
+	payload := map[string]any{
+		"error": zh,
+		"code":  key,
+	}
+	if len(args) > 0 {
+		payload["args"] = args
+	}
+	writeJSON(w, status, payload)
+}
+
 func writeCodedError(w http.ResponseWriter, status int, err error) {
 	if err == nil {
 		writeError(w, status, "")

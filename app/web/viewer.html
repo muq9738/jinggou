@@ -10,7 +10,7 @@
 </head>
 <body>
 <main id="viewport">
-  <div id="cesium" aria-label="Interactive 3D Viewport"></div>
+  <div id="cesium" data-i18n-aria="aria.viewerCanvas" aria-label="Interactive 3D Viewport"></div>
   <div class="stage-vignette" aria-hidden="true"></div>
 
   <header class="viewer-hud">
@@ -50,7 +50,7 @@
     </div>
 
     <div class="hud-capsule hud-right">
-      <nav class="view-switch" aria-label="Camera Views">
+      <nav class="view-switch" data-i18n-aria="aria.cameraViews" aria-label="Camera Views">
         <button type="button" data-view="orbit" class="active" aria-pressed="true" disabled data-i18n="viewer.viewOrbit">透视</button>
         <button type="button" data-view="top" aria-pressed="false" disabled data-i18n="viewer.viewTop">俯视</button>
         <button type="button" data-view="front" aria-pressed="false" disabled data-i18n="viewer.viewFront">正视</button>
@@ -63,10 +63,10 @@
       </div>
       <label class="quality" for="quality" data-i18n-title="viewer.quality" title="精细度">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="m12 3 8 4-8 4-8-4 8-4Zm-8 9 8 4 8-4M4 17l8 4 8-4"/></svg>
-        <select id="quality" aria-label="Quality">
-          <option value="24">Fast (24)</option>
-          <option value="16" selected>Balanced (16)</option>
-          <option value="8">Fine (8)</option>
+        <select id="quality" data-i18n-aria="aria.viewerQuality" aria-label="Quality">
+          <option value="24" data-i18n="opt.viewerQ.fast">流畅 (24)</option>
+          <option value="16" selected data-i18n="opt.viewerQ.balanced">均衡 (16)</option>
+          <option value="8" data-i18n="opt.viewerQ.fine">精细 (8)</option>
         </select>
       </label>
       <button id="semantic-toggle" class="hud-btn semantic-toggle" type="button" hidden aria-pressed="false" data-i18n-title="sem.studioTitle" title="智能解译工作台">
@@ -122,7 +122,7 @@
     <div class="measure-distance"><span data-i18n="viewer.measureDistLabel">三维距 / 高差</span><b id="measure-value">—</b></div>
   </aside>
 
-  <aside id="semantic-panel" class="semantic-panel" aria-label="Semantic Studio" hidden>
+  <aside id="semantic-panel" class="semantic-panel" data-i18n-aria="aria.semanticStudio" aria-label="Semantic Studio" hidden>
     <div id="semantic-onboard" class="sem-onboard" hidden>
       <div class="sem-head">
         <strong data-i18n="sem.title">三维智能解译</strong>
@@ -132,9 +132,9 @@
       <div class="sem-onboard-box">
         <label class="sem-field-label" for="semantic-preset" data-i18n="sem.presetLabel">解译精度档位</label>
         <select id="semantic-preset" class="sem-select">
-          <option value="balanced" selected>Balanced (~50s · Recommended)</option>
-          <option value="detailed">Detailed Multi-View (High Edge Accuracy)</option>
-          <option value="quick">Quick Keyframe Scan (~30s)</option>
+          <option value="balanced" selected data-i18n="opt.semPreset.balanced">均衡（约 50s · 推荐）</option>
+          <option value="detailed" data-i18n="opt.semPreset.detailed">精细多视角（边缘细节最佳）</option>
+          <option value="quick" data-i18n="opt.semPreset.quick">快速关键帧扫描（约 30s）</option>
         </select>
         <p id="semantic-runtime-hint" class="sem-hint"></p>
         <button id="semantic-start-btn" type="button" class="sem-primary-btn" data-i18n="sem.startBtn">开始本地智能解译</button>
@@ -177,10 +177,10 @@
             <button type="button" data-mode="confidence" data-i18n="sem.modeConf">置信</button>
           </div>
           <select id="semantic-mode" hidden aria-hidden="true">
-            <option value="true-color" selected>True Color</option>
-            <option value="semantic-class">Semantic Class</option>
-            <option value="instance">Instance</option>
-            <option value="confidence">Confidence</option>
+            <option value="true-color" selected data-i18n="sem.modeTrue">真彩</option>
+            <option value="semantic-class" data-i18n="sem.modeClass">语义</option>
+            <option value="instance" data-i18n="sem.modeInst">实例</option>
+            <option value="confidence" data-i18n="sem.modeConf">置信</option>
           </select>
         </div>
         <div class="sem-section">
@@ -219,10 +219,10 @@
           <details class="sem-more-split">
             <summary data-i18n="sem.moreSplit">高级自动拆分</summary>
             <div class="sem-edit-row">
-              <select id="semantic-split-method" aria-label="Split method">
-                <option value="principal_axis">Principal Axis (2 parts)</option>
-                <option value="region_growing">Region Growing</option>
-                <option value="plane">East Axis Plane</option>
+              <select id="semantic-split-method" data-i18n-aria="aria.splitMethod" aria-label="Split method">
+                <option value="principal_axis" data-i18n="opt.semSplit.principal">主轴自动二分</option>
+                <option value="region_growing" data-i18n="opt.semSplit.region">区域生长拆分</option>
+                <option value="plane" data-i18n="opt.semSplit.plane">东向剖面切分</option>
               </select>
               <button id="semantic-split-btn" type="button" disabled data-i18n="sem.splitExec">执行拆分</button>
             </div>

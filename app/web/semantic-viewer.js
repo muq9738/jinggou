@@ -574,7 +574,43 @@ export async function installSemanticViewer({
     instListEl.replaceChildren(fragment);
   }
 
+  function notifyParentSelection() {
+    if (typeof window === 'undefined' || !window.parent || window.parent === window) return;
+    try {
+      let selection = null;
+      if (selectedIds.length === 1) {
+        const rec = index.byId.get(selectedIds[0]);
+        const cls = rec ? getClassInfo(rec.semantic_class_id) : null;
+        selection = {
+          count: 1,
+          ids: [...selectedIds],
+          objectId: rec?.object_id || `#${selectedIds[0]}`,
+          classKey: cls?.key || '',
+          classLabel: cls ? className(cls, t) : '',
+          areaM2: Number(rec?.area_m2 || 0),
+          confidence: Number(rec?.confidence || 0),
+        };
+      } else if (selectedIds.length > 1) {
+        selection = {
+          count: selectedIds.length,
+          ids: [...selectedIds],
+          objectId: selectedIds.map(id => index.byId.get(id)?.object_id || `#${id}`).slice(0, 4).join(', '),
+        };
+      }
+      window.parent.postMessage({ type: 'jg:selection', jobId, selection }, location.origin);
+    } catch {}
+  }
+
+  function clearSelection() {
+    if (!selectedIds.length) return;
+    selectedIds = [];
+    renderInstanceTree();
+    renderSelectionCard();
+    applyVisualStyle();
+  }
+
   function renderSelectionCard() {
+    notifyParentSelection();
     const hasOne = selectedIds.length === 1;
     const hasAny = selectedIds.length > 0;
     const sum = computeSceneSummary(manifest);
@@ -881,8 +917,10 @@ export async function installSemanticViewer({
       const rec = index.byId.get(hitInstanceId);
       setStatus(t('sem.pick.selected', { id: rec?.object_id || `#${hitInstanceId}`, cls: className(getClassInfo(hitClassId || rec?.semantic_class_id), t) }));
     } else if (hitClassId > 0) {
+      clearSelection();
       setStatus(t('sem.pick.background', { cls: className(getClassInfo(hitClassId), t) }));
     } else {
+      clearSelection();
       setStatus(t('sem.pick.miss'));
     }
   }, C.ScreenSpaceEventType.LEFT_CLICK);

@@ -32,10 +32,10 @@ function ensureDialog() {
   d.innerHTML = `
     <div class="dialog-head">
       <div>
-        <span class="dialog-kicker">LOCAL FS</span>
+        <span class="dialog-kicker" id="fb-kicker"></span>
         <h2 id="fb-title"></h2>
       </div>
-      <button type="button" class="chrome-icon-btn" id="fb-close" aria-label="Close">×</button>
+      <button type="button" class="chrome-icon-btn" id="fb-close">×</button>
     </div>
     <div class="fb-toolbar">
       <button type="button" class="secondary-btn fb-up-btn" id="fb-up"></button>
@@ -98,6 +98,8 @@ function ensureDialog() {
 
 function updateLabels() {
   const d = ensureDialog()
+  d.querySelector('#fb-kicker').textContent = t('fb.kicker')
+  d.querySelector('#fb-close').setAttribute('aria-label', t('common.close'))
   d.querySelector('#fb-title').textContent = currentState.title || t(currentState.mode === 'dir' ? 'fb.title.dir' : 'fb.title.file')
   d.querySelector('#fb-up').textContent = `↑ ${t('fb.up')}`
   d.querySelector('#fb-path-input').placeholder = t('fb.pathPh')
@@ -263,10 +265,26 @@ export function renderPreflightCard(container, pf, { withToken = u => u } = {}) 
     if (pf.width && pf.height) addPill(t('preflight.video', { w: pf.width, h: pf.height }), 'ok')
     if (pf.totalBytes) addPill(formatSize(pf.totalBytes))
   } else {
-    if (pf.photoCount) addPill(t('preflight.photos', { count: pf.photoCount }), 'ok')
-    if (pf.osgbCount) addPill(t('preflight.osgb', { count: pf.osgbCount }), 'ok')
-    if (pf.totalBytes) addPill(formatSize(pf.totalBytes))
-    if (pf.sampledCount > 0) addPill(t('preflight.gps', { pct: Math.round((pf.gpsRatio || 0) * 100) }), pf.gpsRatio > 0 ? 'ok' : 'warn')
+    if (pf.photoCount) {
+      addPill(t(pf.truncated ? 'preflight.photosTrunc' : 'preflight.photos', { count: pf.photoCount }), 'ok')
+    }
+    if (pf.osgbCount) {
+      addPill(t(pf.truncated ? 'preflight.osgbTrunc' : 'preflight.osgb', { count: pf.osgbCount }), 'ok')
+    }
+    if (pf.totalBytes) addPill(pf.truncated ? `${formatSize(pf.totalBytes)}+` : formatSize(pf.totalBytes))
+    if (pf.truncated) {
+      addPill(t('preflight.truncatedPill', { limit: pf.maxFiles || 10000 }), 'warn')
+    }
+    const sampled = pf.gpsSampled || pf.sampledCount || 0
+    if (sampled > 0) {
+      const pct = Math.round((pf.gpsRatio || 0) * 100)
+      const gpsCount = typeof pf.gpsCount === 'number' ? pf.gpsCount : Math.round((pf.gpsRatio || 0) * sampled)
+      const isSubset = (pf.photoCount || 0) > sampled || Boolean(pf.truncated)
+      const gpsLabel = isSubset
+        ? t('preflight.gpsSampled', { pct, gps: gpsCount, sampled })
+        : t('preflight.gps', { pct })
+      addPill(gpsLabel, pf.gpsRatio > 0 ? 'ok' : 'warn')
+    }
     if (pf.droneXmp) addPill(t('preflight.droneXmp'), 'ok')
     if (pf.hasMetadata) addPill(t('preflight.metadata'), 'ok')
   }

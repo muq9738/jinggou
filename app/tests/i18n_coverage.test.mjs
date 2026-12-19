@@ -19,7 +19,7 @@ if (!globalThis.navigator) {
   globalThis.navigator = { language: 'en-US' }
 }
 
-const { DICTS } = await import('../web/i18n.js')
+const { DICTS, tBackend, setLang, t } = await import('../web/i18n.js')
 
 test('zh-CN, en, and zh-TW dictionaries have identical key sets', () => {
   const zhKeys = new Set(Object.keys(DICTS['zh-CN']))
@@ -135,4 +135,66 @@ test('no static CJK text nodes remain in HTML files without data-i18n or data-la
     })
   }
   assert.deepEqual(violations, [], `Hardcoded CJK in HTML:\n${violations.join('\n')}`)
+})
+
+test('every data-i18n* attribute in HTML exists in all three locales', () => {
+  const missing = []
+  const attrRe = /data-i18n(?:-(?:placeholder|title|aria|title-text))?="([^"]+)"/g
+  for (const name of ['index.html', 'viewer.html', 'preview.html']) {
+    const content = fs.readFileSync(path.join(webDir, name), 'utf8').replace(/<!--[\s\S]*?-->/g, '')
+    for (const m of content.matchAll(attrRe)) {
+      const key = m[1]
+      for (const locale of ['zh-CN', 'en', 'zh-TW']) {
+        if (!(key in DICTS[locale])) {
+          missing.push(`${name}: ${key} missing in ${locale}`)
+        }
+      }
+    }
+  }
+  assert.deepEqual(missing, [], `Missing HTML i18n keys:\n${missing.join('\n')}`)
+})
+
+test('no untranslated visible labels, options, or aria-labels remain in HTML', () => {
+  const EXEMPT_TEXT = /^(JingGou|JG|IN|OUT|ORTHO|MP4|A|B|v\d+\.\d+\.\d+|Python|Brush|COLMAP|texrecon|OpenMVS|3D Tiles|OSGB|FFmpeg|CUDA|KTX2)$/i
+  const violations = []
+  for (const name of ['index.html', 'viewer.html', 'preview.html']) {
+    const lines = fs.readFileSync(path.join(webDir, name), 'utf8').split('\n')
+    lines.forEach((raw, idx) => {
+      const line = raw.replace(/<!--.*?-->/g, '')
+      const tagRe = /<(label|button|h[1-6]|th|option|summary|span)\b([^>]*)>([^<]+)</gi
+      let m
+      while ((m = tagRe.exec(line)) !== null) {
+        const attrs = m[2]
+        const text = m[3].trim()
+        if (!text || /^[\d\s·×+.,:/\\()\-–—!?⌘⇧⌥⌃①②③④⑤⑥⑦%⋯…<>|▸↓↑←→]+$/.test(text)) continue
+        if (attrs.includes('data-i18n') || attrs.includes('data-lang-choice')) continue
+        if (EXEMPT_TEXT.test(text)) continue
+        violations.push(`${name}:${idx + 1} <${m[1]}> "${text}"`)
+      }
+      const attrRe = /(aria-label|title|placeholder)="([^"]+)"/g
+      while ((m = attrRe.exec(line)) !== null) {
+        const attr = m[1]
+        const val = m[2].trim()
+        if (!val || /^https?:|^[\d./\\:,\- ]+$/.test(val) || EXEMPT_TEXT.test(val)) continue
+        if (attr === 'aria-label' && line.includes('data-i18n-aria')) continue
+        if (attr === 'title' && line.includes('data-i18n-title')) continue
+        if (attr === 'placeholder' && line.includes('data-i18n-placeholder')) continue
+        violations.push(`${name}:${idx + 1} ${attr}="${val}"`)
+      }
+    })
+  }
+  assert.deepEqual(violations, [], `Untranslated HTML strings:\n${violations.join('\n')}`)
+})
+
+test('tBackend preserves concrete raw error text when errorKey is empty', () => {
+  setLang('zh-CN')
+  const rawTask = { error: 'download http 404: missing archive', errorKey: '' }
+  assert.equal(tBackend(rawTask, 'error'), 'download http 404: missing archive')
+  assert.equal(t('gr.taskFailed', { err: tBackend(rawTask, 'error') }), '安装失败：download http 404: missing archive')
+
+  const codedTask = { error: 'fallback', errorKey: 'be.install.cudaDarwin' }
+  setLang('en')
+  assert.match(tBackend(codedTask, 'error'), /macOS.*Brush/i)
+  setLang('zh-TW')
+  assert.match(tBackend(codedTask, 'error'), /macOS/)
 })

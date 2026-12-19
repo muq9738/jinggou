@@ -91,12 +91,20 @@ python3 app/scripts/build.py --finalize-package app/dist/darwin-arm64
 
 详细闭包、CRT、RPATH、许可和验证边界见[分发合同](docs/DISTRIBUTION.md)。Windows 的离线解析测试和 CI 配置不代表 Windows 已完成 native、全模型或桌面验收。
 
-## CI/CD 与自动发布
+## 本地跨端打包与轻量 CI
 
-仓库已配置 `.github/workflows/ci.yml`（推送/PR 到 `main` 时运行 macOS / Ubuntu / Windows Go 与 Node 测试、`i18n_coverage.test.mjs`、`test_distribution.py` 及原生 C++ 构建测试；Windows 原生构建使用 `vcpkg` 缓存，暂设 `continue-on-error: true`）与 `.github/workflows/release.yml`（推送 `v*` 标签时打包三端产物并发布 GitHub Release）。
+安装包采用本机 Apple Silicon 离线构建与 Wine 实测交付（不依赖 GitHub Actions runner 编安装包）：
 
-- 测试隔离：CI 默认设置 `JINGGOU_NO_SYSTEM_TOOLS=1` 以禁用系统 `PATH`/Homebrew 探测。
-- 更新签名：如需为 MyGo 自动更新器生成签名清单，请在仓库 Secrets 中配置 `MYGO_UPDATER_PRIVATE_KEY`。
+- **macOS arm64**：`python3 app/scripts/build.py --sdk-prefix "$(brew --prefix)"`（产出 `JingGou.app` 与 `.dmg` 并做 61 文件哈希与签名校验）。
+- **Windows x64（本地 llvm-mingw + NSIS + Wine）**：
+  ```bash
+  work=.agents-debug/sessions/windows-x64-local/winbuild
+  python3 app/scripts/fetch_windows_toolchain.py --work "$work"
+  python3 app/scripts/build_windows_wine.py --work "$work" --base <windows-runtime-base-dir-or-tar.gz>
+  python3 app/tests/verify_windows_wine.py --installer app/dist/v0.4.0/jinggou-setup-0.4.0-amd64.exe --wine-root "$work"
+  ```
+- **轻量 CI（`.github/workflows/ci.yml`）**：仅在 `ubuntu-24.04` 运行快速单元测试（`JINGGOU_NO_SYSTEM_TOOLS=1` 下的 `go vet`/`go test`、Node 测试与三语 `i18n_coverage.test.mjs`、`test_distribution.py`），不消耗 macOS/Windows runner 时长构建安装包。
+- **更新签名**：如需为 MyGo 自动更新器生成签名清单，可在本机构建时设置 `MYGO_UPDATER_PRIVATE_KEY`。
 
 开发构建与分发资源目录不是两套算法。`native/build` 可单独用于原生回归；正式入口以 `build.py` 收集后的 native 为准。若重用 PROJ 源码缓存，可传 `--proj-source`；若只重新收集已构建产物，可传 `--stage-only --native-build <目录>`，之后仍会运行 Go 检查并打包。
 
