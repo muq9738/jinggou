@@ -17,6 +17,7 @@ import {
 import { setupCertificateSettings } from './certificate-settings.js'
 import { enhanceSelects } from './controls.js'
 import { openFileBrowser, renderPreflightCard } from './file-browser.js'
+import { openCommandPalette, openShortcutsDialog } from './command-palette.js'
 import { setupGaussianRuntime } from './gaussian-runtime.js'
 import { setupVideoImport } from './video-import.js'
 import {
@@ -1908,13 +1909,81 @@ async function loadDoctor() {
 
 // ---------- Keyboard Shortcuts & Dialog Closers ----------
 
+function buildPaletteCommands() {
+  const nav = t('cmd.group.nav')
+  const create = t('cmd.group.new')
+  const pref = t('cmd.group.pref')
+  const jobsGroup = t('cmd.group.jobs')
+  const items = [
+    { group: nav, order: 1, label: t('cmd.tab.studio'), shortcut: '⌘1', keywords: 'studio create', run: () => switchWorkspaceTab('studio') },
+    { group: nav, order: 2, label: t('cmd.tab.viewport'), shortcut: '⌘2', keywords: 'viewport 3d viewer', run: () => switchWorkspaceTab('viewport') },
+    { group: nav, order: 3, label: t('cmd.tab.runs'), shortcut: '⌘3', keywords: 'runs jobs tasks queue', run: () => switchWorkspaceTab('runs') },
+    { group: nav, order: 4, label: t('cmd.tab.runtime'), shortcut: '⌘4', keywords: 'engines runtime colmap openmvs brush', run: () => switchWorkspaceTab('runtime') },
+    { group: nav, order: 5, label: t('cmd.tab.settings'), shortcut: '⌘5', keywords: 'settings preferences', run: () => switchWorkspaceTab('settings') },
+    { group: create, order: 10, label: t('cmd.new.conversions'), keywords: 'osgb 3dtiles convert', run: () => { switchWorkspaceTab('studio'); switchPipeline('conversions') } },
+    { group: create, order: 11, label: t('cmd.new.mesh'), keywords: 'mesh openmvs texrecon photo', run: () => { switchWorkspaceTab('studio'); switchPipeline('mesh') } },
+    { group: create, order: 12, label: t('cmd.new.gaussian'), keywords: 'gaussian 3dgs brush cuda', run: () => { switchWorkspaceTab('studio'); switchPipeline('gaussian') } },
+    { group: create, order: 13, label: t('cmd.new.video'), keywords: 'video mp4 ffmpeg frames', run: () => { switchWorkspaceTab('studio'); switchPipeline('video-frames') } },
+    { group: create, order: 14, label: t('cmd.new.photo'), keywords: 'photo exif pose gimbal', run: () => { switchWorkspaceTab('studio'); switchPipeline('photo-params') } },
+    { group: pref, order: 20, label: t('cmd.action.refresh'), shortcut: '⌘⇧R', keywords: 'refresh reload', run: () => refreshJobs() },
+    { group: pref, order: 21, label: t('cmd.action.toggleSidebar'), shortcut: '⌘\\', keywords: 'sidebar collapse', run: () => setSidebarCollapsed(!state.sidebarCollapsed) },
+    { group: pref, order: 22, label: t('cmd.action.toggleInspector'), shortcut: '⌘I', keywords: 'inspector details logs', run: () => setInspectorOpen(!state.inspectorOpen) },
+    { group: pref, order: 23, label: t('cmd.action.shortcuts'), shortcut: '?', keywords: 'shortcuts keyboard help', run: () => openShortcutsDialog() },
+    { group: pref, order: 24, label: t('cmd.theme.dark'), keywords: 'theme dark', run: () => setTheme('dark') },
+    { group: pref, order: 25, label: t('cmd.theme.light'), keywords: 'theme light', run: () => setTheme('light') },
+    { group: pref, order: 26, label: t('cmd.theme.system'), keywords: 'theme system auto', run: () => setTheme('system') },
+    { group: pref, order: 27, label: t('cmd.lang.zhCN'), keywords: 'language chinese simplified', run: () => setLang('zh-CN') },
+    { group: pref, order: 28, label: t('cmd.lang.en'), keywords: 'language english', run: () => setLang('en') },
+    { group: pref, order: 29, label: t('cmd.lang.zhTW'), keywords: 'language chinese traditional', run: () => setLang('zh-TW') },
+  ]
+  if (state.config?.openLogsAvailable) {
+    items.push({ group: pref, order: 23.1, label: t('cmd.action.openLogs'), keywords: 'logs folder', run: () => $('#open-logs')?.click() })
+  }
+  if (state.config?.updaterAvailable) {
+    items.push({ group: pref, order: 23.2, label: t('cmd.action.checkUpdates'), keywords: 'updates version', run: () => $('#check-updates')?.click() })
+  }
+  for (const job of state.allJobs.slice(0, 12)) {
+    items.push({
+      group: jobsGroup,
+      order: 40,
+      label: taskName(job),
+      keywords: `${job.spec?.input || ''} ${job.id || ''}`,
+      run: () => openDetail(job.id, 'job'),
+    })
+  }
+  return items
+}
+
 window.addEventListener('keydown', event => {
+  const target = event.target
+  const inEditable = target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)
   const mod = event.metaKey || event.ctrlKey
-  if (!mod) return
   const k = event.key.toLowerCase()
-  if (k === 'b') { event.preventDefault(); setSidebarCollapsed(!state.sidebarCollapsed) }
+
+  if (mod && k === 'k') {
+    event.preventDefault()
+    openCommandPalette(buildPaletteCommands)
+    return
+  }
+  if (event.key === 'Escape') {
+    if ($('#command-palette-dialog')?.open) { $('#command-palette-dialog').close(); return }
+    if ($('#shortcuts-dialog')?.open) { $('#shortcuts-dialog').close(); return }
+  }
+  if (!mod) {
+    if (!inEditable && event.key === '/') {
+      event.preventDefault()
+      if (state.sidebarCollapsed) setSidebarCollapsed(false)
+      $('#search')?.focus()
+    } else if (!inEditable && event.key === '?') {
+      event.preventDefault()
+      openShortcutsDialog()
+    }
+    return
+  }
+  if (k === 'b' || event.key === '\\') { event.preventDefault(); setSidebarCollapsed(!state.sidebarCollapsed) }
   else if (k === 'i') { event.preventDefault(); setInspectorOpen(!state.inspectorOpen) }
-  else if (k === 'k') { event.preventDefault(); if (state.sidebarCollapsed) setSidebarCollapsed(false); $('#search')?.focus() }
+  else if (k === '/') { event.preventDefault(); openShortcutsDialog() }
+  else if (k === 'r' && event.shiftKey) { event.preventDefault(); refreshJobs() }
   else if (k === 'n') { event.preventDefault(); $('#add')?.click() }
   else if (k === '1') { event.preventDefault(); switchWorkspaceTab('studio') }
   else if (k === '2') { event.preventDefault(); switchWorkspaceTab('viewport') }
