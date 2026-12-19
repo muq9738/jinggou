@@ -904,35 +904,63 @@ function renderRunsTable() {
     pathCell.title = job.spec.output
 
     const opsCell = document.createElement('td')
-    const ops = document.createElement('div')
-    ops.className = 'ops'
-    ops.append(...jobActions(job))
+    opsCell.className = 'col-ops-cell'
+    const opsInline = document.createElement('div')
+    opsInline.className = 'ops ops-inline'
+    const opsEntries = []
+    for (const btn of jobActions(job)) opsEntries.push(btn)
     if (isPreviewable3D(job)) {
       const previewTxt = isGaussian(job) ? t('action.previewGaussian') : (job.spec.preview ? t('action.previewFaithful') : t('action.preview'))
-      ops.append(linkButton(previewTxt, () => openPreview(job.id), 'preview-link'))
-      if (hasLightPreview(job)) ops.append(linkButton(t('action.previewLight'), () => openPreview(job.id, true), 'preview-link'))
+      opsEntries.push(linkButton(previewTxt, () => openPreview(job.id), 'preview-link'))
+      if (hasLightPreview(job)) opsEntries.push(linkButton(t('action.previewLight'), () => openPreview(job.id, true), 'preview-link'))
       if (job.report?.semantic?.instancesTotal != null || job.spec?.semanticAnalysis) {
-        ops.append(linkButton(t('action.semantic'), () => openPreview(job.id, false, '', true), 'semantic-link'))
+        opsEntries.push(linkButton(t('action.semantic'), () => openPreview(job.id, false, '', true), 'semantic-link'))
       }
     } else if (isSemanticJob(job) && job.state === 'succeeded' && job.spec?.sourceJobId) {
-      ops.append(linkButton(t('action.openSemanticStudio'), () => openPreview(job.spec.sourceJobId, false, '', true), 'semantic-link'))
+      opsEntries.push(linkButton(t('action.openSemanticStudio'), () => openPreview(job.spec.sourceJobId, false, '', true), 'semantic-link'))
     }
     if (state.config?.revealAvailable && job.state === 'succeeded') {
-      ops.append(linkButton(t('action.reveal'), async () => {
+      opsEntries.push(linkButton(t('action.reveal'), async () => {
         try { await api(`${jobPath(job)}/reveal`, { method: 'POST' }) }
         catch (error) { notify(error.message, true) }
       }))
     }
     if (!job.spec.type || isMeshJob(job)) {
-      ops.append(linkButton(t('action.ortho'), () => openDetail(job.id, 'orthophoto'), job.report?.orthophoto?.status === 'failed' ? 'danger' : ''))
+      opsEntries.push(linkButton(t('action.ortho'), () => openDetail(job.id, 'orthophoto'), job.report?.orthophoto?.status === 'failed' ? 'danger' : ''))
     }
-    ops.append(linkButton(t('action.detail'), () => openDetail(job.id, 'job')))
-    opsCell.append(ops)
+    opsEntries.push(linkButton(t('action.detail'), () => openDetail(job.id, 'job')))
+    opsInline.append(...opsEntries)
+
+    const overflow = document.createElement('details')
+    overflow.className = 'ops-overflow'
+    const sum = document.createElement('summary')
+    sum.className = 'ops-overflow-btn'
+    sum.title = t('runs.moreActions')
+    sum.setAttribute('aria-label', t('runs.moreActions'))
+    sum.textContent = '⋯'
+    sum.addEventListener('click', event => event.stopPropagation())
+    const menu = document.createElement('div')
+    menu.className = 'ops-overflow-menu'
+    menu.replaceChildren(...opsEntries.map(srcBtn => {
+      const clone = document.createElement('button')
+      clone.type = 'button'
+      clone.className = `ops-overflow-item ${srcBtn.className || ''}`.trim()
+      clone.textContent = srcBtn.textContent
+      clone.addEventListener('click', event => {
+        event.stopPropagation()
+        overflow.open = false
+        srcBtn.click()
+      })
+      return clone
+    }))
+    overflow.append(sum, menu)
+
+    opsCell.append(opsInline, overflow)
 
     row.append(nameCell, stateCell, timeCell, pathCell, opsCell)
     row.tabIndex = 0
     row.addEventListener('click', event => {
-      if (event.target.closest('button')) return
+      if (event.target.closest('button, details, summary')) return
       openDetail(job.id, 'job')
     })
     row.addEventListener('keydown', event => {
