@@ -20,6 +20,7 @@ if (!globalThis.navigator) {
 }
 
 const { DICTS, tBackend, setLang, t } = await import('../web/i18n.js')
+const { SEMANTIC_CLASSES, className } = await import('../web/semantic-logic.js')
 
 test('zh-CN, en, and zh-TW dictionaries have identical key sets', () => {
   const zhKeys = new Set(Object.keys(DICTS['zh-CN']))
@@ -197,4 +198,74 @@ test('tBackend preserves concrete raw error text when errorKey is empty', () => 
   assert.match(tBackend(codedTask, 'error'), /macOS.*Brush/i)
   setLang('zh-TW')
   assert.match(tBackend(codedTask, 'error'), /macOS/)
+})
+
+test('all static ESM named imports across app/web/*.js resolve to real exports', () => {
+  const files = fs.readdirSync(webDir).filter(f => f.endsWith('.js'))
+  const exportsMap = new Map()
+  for (const f of files) {
+    const src = stripJsComments(fs.readFileSync(path.join(webDir, f), 'utf8'))
+    const ex = new Set()
+    for (const m of src.matchAll(/\bexport\s+(?:async\s+)?(?:function|const|let|var|class)\s+([A-Za-z0-9_$]+)/g)) {
+      ex.add(m[1])
+    }
+    for (const m of src.matchAll(/\bexport\s*\{([^}]+)\}/g)) {
+      for (const part of m[1].split(',')) {
+        const cleaned = part.trim()
+        if (!cleaned) continue
+        const asMatch = cleaned.match(/\bas\s+([A-Za-z0-9_$]+)$/)
+        ex.add(asMatch ? asMatch[1] : cleaned)
+      }
+    }
+    exportsMap.set(f, ex)
+  }
+
+  const missing = []
+  for (const f of files) {
+    const src = stripJsComments(fs.readFileSync(path.join(webDir, f), 'utf8'))
+    for (const m of src.matchAll(/\bimport\s*\{([^}]+)\}\s*from\s*['"]\.\/([^'"]+)['"]/g)) {
+      const target = m[2]
+      const targetEx = exportsMap.get(target)
+      if (!targetEx) {
+        missing.push(`${f} imports missing file ./${target}`)
+        continue
+      }
+      for (const part of m[1].split(',')) {
+        const cleaned = part.trim()
+        if (!cleaned) continue
+        const orig = cleaned.split(/\s+as\s+/)[0].trim()
+        if (orig && !targetEx.has(orig)) {
+          missing.push(`${f} imports '${orig}' which is not exported by ./${target}`)
+        }
+      }
+    }
+  }
+  assert.deepEqual(missing, [], `Broken ESM named imports:\n${missing.join('\n')}`)
+})
+
+test('semantic-logic className translates every semantic class in all three locales', () => {
+  for (const locale of ['zh-CN', 'en', 'zh-TW']) {
+    setLang(locale)
+    for (const cls of SEMANTIC_CLASSES) {
+      const label = className(cls, t)
+      assert.ok(label && !label.startsWith('sem.class.'), `Missing translation for ${cls.key} in ${locale}`)
+      if (locale === 'en') {
+        assert.equal(CJK_RE.test(label), false, `CJK leaked into EN className(${cls.key}): ${label}`)
+      }
+      assert.equal(className(cls.id, t), label, `Numeric id lookup mismatch for ${cls.id} in ${locale}`)
+    }
+  }
+  assert.equal(className(null, t), '')
+  assert.equal(className({ key: 'custom_unknown', name: 'Fallback Name' }, t), 'Fallback Name')
+})
+
+test('app.js localizes gaussian engine hints via tBackend and refreshes selects on language change', () => {
+  const appJs = stripJsComments(fs.readFileSync(path.join(webDir, 'app.js'), 'utf8'))
+  assert.equal(/state\.config\?\.gaussian(?:CUDA|OpenMVS)Error\b/.test(appJs), false,
+    'app.js must read gaussianCUDAError/gaussianOpenMVSError through tBackend(), not raw fields')
+  assert.match(appJs, /tBackend\(state\.config,\s*['"]gaussianCUDAError['"]\)/)
+  assert.match(appJs, /tBackend\(state\.config,\s*['"]gaussianOpenMVSError['"]\)/)
+  assert.match(appJs, /refreshAllSelects\(document\)/)
+  const controlsJs = stripJsComments(fs.readFileSync(path.join(webDir, 'controls.js'), 'utf8'))
+  assert.match(controlsJs, /characterData:\s*true/)
 })

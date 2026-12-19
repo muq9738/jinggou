@@ -41,6 +41,17 @@ export function getClassInfo(classId) {
   return CLASS_MAP.get(Number(classId)) || SEMANTIC_CLASSES[0]
 }
 
+export function className(cls, translate = null) {
+  const info = typeof cls === 'number' ? getClassInfo(cls) : cls
+  if (!info) return ''
+  if (typeof translate === 'function' && info.key) {
+    const key = `sem.class.${info.key}`
+    const translated = translate(key)
+    if (translated && translated !== key) return translated
+  }
+  return info.name || info.key || ''
+}
+
 export function instanceColorRgb(instanceId) {
   const id = Math.trunc(Number(instanceId) || 0)
   if (id <= 0) return [120, 128, 136]

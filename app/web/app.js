@@ -16,7 +16,7 @@ import {
   translateApiError,
 } from './i18n.js'
 import { setupCertificateSettings } from './certificate-settings.js'
-import { enhanceSelects } from './controls.js'
+import { enhanceSelects, refreshAllSelects } from './controls.js'
 import { openFileBrowser, renderPreflightCard } from './file-browser.js'
 import { openCommandPalette, openShortcutsDialog } from './command-palette.js'
 import { setupGaussianRuntime } from './gaussian-runtime.js'
@@ -1368,7 +1368,26 @@ $('#mesh-form').addEventListener('submit', async event => {
 })
 
 // 3D Gaussian Form
-const gaussianQualityOptions = Array.from($('#gaussian-quality').options)
+const gaussianQualityOptions = Array.from($('#gaussian-quality').options).map(opt => ({
+  value: opt.value,
+  i18nKey: opt.getAttribute('data-i18n') || '',
+  fallback: opt.text,
+}))
+function gaussianEngineLabel(key) {
+  const map = {
+    cuda: 'opt.gsEngine.cuda',
+    openmvs: 'opt.gsEngine.openmvs',
+    brush: 'opt.gsEngine.brush',
+  }
+  return map[key] ? t(map[key]) : key
+}
+function syncGaussianEngineLabels() {
+  const engine = $('#gaussian-engine')
+  if (!engine) return
+  for (const opt of Array.from(engine.options)) {
+    opt.textContent = gaussianEngineLabel(opt.value)
+  }
+}
 function showGaussianEngine() {
   const engine = $('#gaussian-engine').value
   const portable = engine === 'openmvs'
@@ -1376,20 +1395,33 @@ function showGaussianEngine() {
   const prevQuality = quality.value !== 'full' ? quality.value : (quality.dataset.lastNonFull || 'balanced')
   if (quality.value !== 'full') quality.dataset.lastNonFull = quality.value
   if (portable) {
-    quality.replaceChildren(new Option('OpenMVS · 2,560 px · 4,200 steps', 'full'))
+    const opt = new Option(t('opt.gsQ.openmvsFull'), 'full')
+    opt.setAttribute('data-i18n', 'opt.gsQ.openmvsFull')
+    quality.replaceChildren(opt)
     quality.value = 'full'
   } else {
-    quality.replaceChildren(...gaussianQualityOptions.map(opt => new Option(opt.text, opt.value)))
+    quality.replaceChildren(...gaussianQualityOptions.map(item => {
+      const label = item.i18nKey ? t(item.i18nKey) : item.fallback
+      const opt = new Option(label, item.value)
+      if (item.i18nKey) opt.setAttribute('data-i18n', item.i18nKey)
+      return opt
+    }))
     quality.value = ['quick', 'balanced', 'standard', 'high'].includes(prevQuality) ? prevQuality : 'balanced'
   }
   quality.disabled = portable
   $('#gaussian-terrain-field').hidden = engine !== 'brush'
   $('#gaussian-terrain').disabled = engine !== 'brush'
-  $('#gaussian-engine-info').textContent = portable
-    ? 'OpenMVS multi-view depth + Brush training.'
-    : engine === 'cuda'
-      ? (state.config?.gaussianCUDAError || 'CUDA COLMAP + gsplat GPU training.')
-      : (state.config?.gaussianOpenMVSError || state.config?.gaussianCUDAError || 'Brush multi-view 3DGS training.')
+  const infoEl = $('#gaussian-engine-info')
+  if (portable) {
+    infoEl.textContent = tBackend(state.config, 'gaussianOpenMVSError') || t('gs.engineInfo.openmvs')
+  } else if (engine === 'cuda') {
+    infoEl.textContent = tBackend(state.config, 'gaussianCUDAError') || t('gs.engineInfo.cuda')
+  } else {
+    infoEl.textContent = hasGaussianOnlyEngine(state.config)
+      ? t('gs.engineInfo.brush')
+      : (tBackend(state.config, 'gaussianError') || t('gs.engineInfo.brush'))
+  }
+  refreshAllSelects(document)
   const derived = defaultModelingOutput($('#gaussian-input').value, 'gaussian')
   if (derived && $('#gaussian-output').dataset.touched !== '1') $('#gaussian-output').value = derived
 }
@@ -1409,12 +1441,7 @@ function prepareGaussianForm(prefillPath = '') {
     ...preferredOrder.filter(key => rawChoices.includes(key)),
     ...rawChoices.filter(key => !preferredOrder.includes(key)),
   ]
-  const names = {
-    cuda: 'CUDA Gaussian (COLMAP + gsplat)',
-    openmvs: 'Multi-View Depth + Brush',
-    brush: 'Brush 3DGS',
-  }
-  engine.replaceChildren(...(choices.length ? choices : ['brush']).map(key => new Option(names[key] || key, key)))
+  engine.replaceChildren(...(choices.length ? choices : ['brush']).map(key => new Option(gaussianEngineLabel(key), key)))
   engine.value = choices[0] || 'brush'
   engine.disabled = choices.length < 2
   $('#gaussian-quality').value = engine.value === 'cuda' ? 'standard' : 'balanced'
@@ -2304,6 +2331,9 @@ function rememberDefaults(body) {
 onPrefsChange(() => {
   applyI18n()
   syncPrefButtons()
+  syncGaussianEngineLabels()
+  showGaussianEngine()
+  refreshAllSelects(document)
   renderAllJobViews()
   syncUnavailableNotice()
   renderStudioContext()

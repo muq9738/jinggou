@@ -296,6 +296,7 @@ function enhanceOne(select) {
   observer.observe(select, {
     childList: true,
     subtree: true,
+    characterData: true,
     attributes: true,
     attributeFilter: ['disabled', 'hidden', 'selected', 'label', 'aria-label'],
   })
@@ -318,4 +319,11 @@ export function enhanceSelects(root = document) {
 
 export function refreshSelect(el) {
   if (el && ENHANCED.has(el)) ENHANCED.get(el).sync()
+}
+
+export function refreshAllSelects(root = document) {
+  if (!root || typeof root.querySelectorAll !== 'function') return
+  for (const sel of root.querySelectorAll('select')) {
+    refreshSelect(sel)
+  }
 }
