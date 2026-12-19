@@ -433,6 +433,169 @@ function switchPipeline(pipe) {
   if (pipe === 'gaussian') prepareGaussianForm()
   if (pipe === 'video-frames') openVideoInline()
   syncUnavailableNotice()
+  renderStudioContext()
+  scheduleStudioPreflight()
+}
+
+const PIPELINE_INPUT_IDS = {
+  conversions: '#input',
+  mesh: '#mesh-input',
+  gaussian: '#gaussian-input',
+  'video-frames': '#video-input',
+  'photo-params': '#photo-input',
+}
+
+let cachedRuntimeStatus = null
+let preflightTimer = null
+let preflightReqSeq = 0
+const RECENT_INPUTS_KEY = 'jinggou.recentInputs'
+
+function rememberRecentInput(path) {
+  const clean = String(path || '').trim()
+  if (!clean) return
+  try {
+    const prev = JSON.parse(localStorage.getItem(RECENT_INPUTS_KEY) || '[]')
+    const next = [clean, ...(Array.isArray(prev) ? prev.filter(p => p !== clean) : [])].slice(0, 8)
+    localStorage.setItem(RECENT_INPUTS_KEY, JSON.stringify(next))
+  } catch {}
+}
+
+function getRecentInputs() {
+  const out = []
+  const seen = new Set()
+  const add = p => {
+    const s = String(p || '').trim()
+    if (!s || seen.has(s)) return
+    seen.add(s)
+    out.push(s)
+  }
+  try {
+    const saved = JSON.parse(localStorage.getItem(RECENT_INPUTS_KEY) || '[]')
+    if (Array.isArray(saved)) saved.forEach(add)
+  } catch {}
+  for (const job of state.allJobs) add(job?.spec?.input)
+  return out.slice(0, 6)
+}
+
+function renderStudioRecent() {
+  const list = $('#studio-recent-list')
+  if (!list) return
+  const recents = getRecentInputs()
+  if (!recents.length) {
+    const empty = document.createElement('p')
+    empty.className = 'preflight-empty'
+    empty.textContent = t('ctx.recentEmpty')
+    list.replaceChildren(empty)
+    return
+  }
+  list.replaceChildren(...recents.map(p => {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'ctx-recent-btn'
+    btn.title = p
+    const parts = p.replace(/[\\/]+$/, '').split(/[\\/]+/)
+    const name = document.createElement('span')
+    name.className = 'ctx-recent-name'
+    name.textContent = parts[parts.length - 1] || p
+    const pathEl = document.createElement('span')
+    pathEl.className = 'ctx-recent-path'
+    pathEl.textContent = p
+    btn.append(name, pathEl)
+    btn.addEventListener('click', () => {
+      const sel = PIPELINE_INPUT_IDS[state.pipeline] || '#input'
+      const el = $(sel)
+      if (!el) return
+      el.value = p
+      el.dispatchEvent(new Event('change'))
+      rememberRecentInput(p)
+      scheduleStudioPreflight()
+    })
+    return btn
+  }))
+}
+
+async function fetchStudioRuntimeStatus(force = false) {
+  if (cachedRuntimeStatus && !force) return cachedRuntimeStatus
+  if (!state.config?.gaussianRuntimeAvailable) return null
+  try {
+    cachedRuntimeStatus = await api('/api/gaussian/runtime', { headers: { 'X-Jinggou-Settings': '1' } })
+  } catch {}
+  return cachedRuntimeStatus
+}
+
+function renderStudioEngines(rt) {
+  const list = $('#studio-engine-list')
+  if (!list) return
+  const pipe = state.pipeline
+  const rows = []
+  const pushRow = (name, comp) => {
+    if (comp?.notApplicable) rows.push([name, 'na', t('ctx.na')])
+    else if (comp?.ready) rows.push([name, 'ok', t('ctx.ready')])
+    else rows.push([name, 'warn', t('ctx.missing')])
+  }
+  if (pipe === 'conversions') {
+    const sidecarOk = Boolean(state.config?.sidecar?.available)
+    rows.push(['osgb-tiles (native)', sidecarOk ? 'ok' : 'warn', sidecarOk ? t('ctx.ready') : t('ctx.missing')])
+  } else if (pipe === 'mesh') {
+    pushRow('OpenMVS', rt?.openmvs)
+    pushRow('texrecon', rt?.texrecon)
+    pushRow('COLMAP', rt?.colmap)
+    pushRow('FFmpeg', rt?.ffmpeg)
+  } else if (pipe === 'gaussian') {
+    pushRow('Brush (3DGS)', rt?.brush)
+    pushRow('Python', rt?.python)
+    pushRow('CUDA / gsplat', rt?.cuda)
+  } else if (pipe === 'video-frames') {
+    pushRow('FFmpeg', rt?.ffmpeg)
+  } else if (pipe === 'photo-params') {
+    pushRow('Python', rt?.python)
+  }
+  list.replaceChildren(...rows.map(([name, tone, label]) => {
+    const row = document.createElement('div')
+    row.className = 'ctx-engine-row'
+    const n = document.createElement('span')
+    n.className = 'ctx-engine-name'
+    n.textContent = name
+    const p = document.createElement('span')
+    p.className = `ctx-engine-pill ${tone}`
+    p.textContent = label
+    row.append(n, p)
+    return row
+  }))
+}
+
+function renderStudioContext() {
+  renderStudioRecent()
+  renderStudioEngines(cachedRuntimeStatus)
+  fetchStudioRuntimeStatus(false).then(rt => { if (rt) renderStudioEngines(rt) })
+}
+
+function scheduleStudioPreflight() {
+  clearTimeout(preflightTimer)
+  preflightTimer = setTimeout(async () => {
+    const box = $('#studio-preflight')
+    if (!box) return
+    const sel = PIPELINE_INPUT_IDS[state.pipeline] || '#input'
+    const raw = ($(sel)?.value || '').trim()
+    if (!raw || !(/^(\/|[A-Za-z]:[\\/])/.test(raw))) {
+      renderPreflightCard(box, null)
+      return
+    }
+    const seq = ++preflightReqSeq
+    try {
+      const pf = await api('/api/inputs/preflight', { method: 'POST', body: JSON.stringify({ path: raw }) })
+      if (seq !== preflightReqSeq) return
+      renderPreflightCard(box, pf, { withToken })
+    } catch {
+      if (seq === preflightReqSeq) renderPreflightCard(box, null)
+    }
+  }, 260)
+}
+
+$('#ctx-open-engines')?.addEventListener('click', () => switchWorkspaceTab('runtime'))
+for (const sel of Object.values(PIPELINE_INPUT_IDS)) {
+  $(sel)?.addEventListener('change', () => { rememberRecentInput($(sel)?.value); scheduleStudioPreflight(); renderStudioRecent() })
+  $(sel)?.addEventListener('blur', scheduleStudioPreflight)
 }
 
 function switchWorkspaceTab(tab) {
@@ -789,6 +952,7 @@ function renderRunsTable() {
 function renderAllJobViews() {
   renderSidebarThreads()
   renderRecentScenes()
+  renderStudioRecent()
   renderRunsTable()
   syncViewportSelectOptions()
   syncInspectorTabVisibility()

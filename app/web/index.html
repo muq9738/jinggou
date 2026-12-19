@@ -225,6 +225,7 @@
 
           <!-- TAB 1: STUDIO COMPOSER (Default) -->
           <section id="tab-studio" class="tab-panel studio-stage">
+            <div class="studio-grid">
             <div class="composer-shell">
               <div class="composer-hero">
                 <div class="hero-emblem">
@@ -484,6 +485,35 @@
                   <div id="recent-scenes-list" class="recent-scenes-list"></div>
                 </div>
               </div>
+            </div>
+
+            <aside id="studio-context" class="studio-context" aria-label="Workspace Context">
+              <div class="ctx-card">
+                <div class="ctx-card-head">
+                  <h3 data-i18n="preflight.title">输入预检</h3>
+                </div>
+                <div id="studio-preflight" class="preflight-slot">
+                  <p class="preflight-empty" data-i18n="preflight.empty">输入或拖入目录/视频即可预览缩略图与 EXIF 摘要</p>
+                </div>
+              </div>
+
+              <div class="ctx-card">
+                <div class="ctx-card-head">
+                  <h3 data-i18n="ctx.engines">当前管线引擎状态</h3>
+                  <button type="button" id="ctx-open-engines" class="link-btn" data-i18n="ctx.openEngines">打开引擎管理</button>
+                </div>
+                <div id="studio-engine-list" class="ctx-engine-list"></div>
+              </div>
+
+              <div class="ctx-card">
+                <div class="ctx-card-head">
+                  <h3 data-i18n="ctx.recent">最近输入路径</h3>
+                </div>
+                <div id="studio-recent-list" class="ctx-recent-list">
+                  <p class="preflight-empty" data-i18n="ctx.recentEmpty">暂无最近项目</p>
+                </div>
+              </div>
+            </aside>
             </div>
           </section>
 

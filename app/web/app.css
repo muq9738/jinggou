@@ -88,6 +88,188 @@ html, body {
 
 button, input, select, textarea { font-family: inherit; }
 
+/* ---------------- Studio Two-Column Context Panel (Phase 3.5) ---------------- */
+
+.studio-stage {
+  container-type: inline-size;
+  padding: 18px 22px 24px !important;
+  align-items: stretch !important;
+}
+
+.studio-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 296px;
+  gap: 18px;
+  align-items: start;
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+}
+
+.studio-grid .composer-shell {
+  max-width: none !important;
+  width: 100% !important;
+  margin: 0 !important;
+}
+
+.studio-grid .composer-hero {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  margin-bottom: 12px !important;
+  padding: 2px 2px 0;
+}
+
+.studio-grid .hero-emblem {
+  margin: 0 !important;
+  flex: 0 0 auto;
+}
+
+.studio-grid .hero-emblem svg {
+  width: 34px;
+  height: 34px;
+}
+
+.studio-grid .composer-hero h1 {
+  font-size: 18px !important;
+  margin: 0 !important;
+}
+
+.studio-grid .composer-hero p {
+  display: none;
+}
+
+.studio-grid .composer-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border-hairline);
+  margin: 12px -18px -18px;
+  padding: 10px 18px;
+  border-radius: 0 0 11px 11px;
+}
+
+.studio-context {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  position: sticky;
+  top: 0;
+}
+
+.ctx-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  padding: 12px 13px;
+  box-shadow: var(--shadow-card);
+}
+
+.ctx-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.ctx-card-head h3 {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  letter-spacing: 0.02em;
+}
+
+.ctx-engine-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ctx-engine-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.ctx-engine-name {
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ctx-engine-pill {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 560;
+  border: 1px solid var(--border-hairline);
+  color: var(--text-secondary);
+}
+
+.ctx-engine-pill.ok { background: var(--status-ok-soft); border-color: color-mix(in srgb, var(--status-ok) 32%, transparent); color: var(--status-ok); }
+.ctx-engine-pill.warn { background: var(--status-warn-soft); border-color: color-mix(in srgb, var(--status-warn) 32%, transparent); color: var(--status-warn); }
+.ctx-engine-pill.na { color: var(--text-muted); }
+
+.ctx-recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ctx-recent-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ctx-recent-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-hairline);
+}
+
+.ctx-recent-name {
+  font-size: 12px;
+  font-weight: 520;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ctx-recent-path {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@container (max-width: 980px) {
+  .studio-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .studio-context {
+    position: static;
+  }
+}
+
 /* ---------------- Command Palette & Shortcuts (Phase 3.4) ---------------- */
 
 .command-palette-dialog {
