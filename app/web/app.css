@@ -227,8 +227,8 @@ button, input, select, textarea { font-family: inherit; }
 
 .studio-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 296px;
-  gap: 18px;
+  grid-template-columns: minmax(0, 1fr) 272px;
+  gap: 16px;
   align-items: start;
   width: 100%;
   max-width: 1280px;
@@ -254,11 +254,13 @@ button, input, select, textarea { font-family: inherit; }
 .studio-grid .hero-emblem {
   margin: 0 !important;
   flex: 0 0 auto;
+  width: 40px !important;
+  height: 40px !important;
 }
 
 .studio-grid .hero-emblem svg {
-  width: 34px;
-  height: 34px;
+  width: 28px;
+  height: 28px;
 }
 
 .studio-grid .composer-hero h1 {
@@ -390,7 +392,7 @@ button, input, select, textarea { font-family: inherit; }
   white-space: nowrap;
 }
 
-@container (max-width: 980px) {
+@container (max-width: 860px) {
   .studio-grid {
     grid-template-columns: minmax(0, 1fr);
   }

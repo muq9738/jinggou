@@ -12,6 +12,7 @@ import {
   applyI18n,
   onPrefsChange,
   localeCode,
+  tBackend,
   translateApiError,
 } from './i18n.js'
 import { setupCertificateSettings } from './certificate-settings.js'
@@ -408,11 +409,11 @@ function syncUnavailableNotice() {
   if (state.pipeline === 'mesh') {
     const ready = hasMeshEngine(state.config)
     notice.hidden = Boolean(ready)
-    txt.textContent = state.config?.gaussianMeshError || state.config?.gaussianError || t('gr.summaryMeshWait')
+    txt.textContent = tBackend(state.config, 'gaussianMeshError') || tBackend(state.config, 'gaussianError') || t('gr.summaryMeshWait')
   } else if (state.pipeline === 'gaussian') {
     const ready = hasGaussianOnlyEngine(state.config)
     notice.hidden = Boolean(ready)
-    txt.textContent = state.config?.gaussianError || t('gr.summaryGsWait')
+    txt.textContent = tBackend(state.config, 'gaussianError') || t('gr.summaryGsWait')
   } else {
     notice.hidden = true
   }
@@ -2237,6 +2238,8 @@ onPrefsChange(() => {
   syncPrefButtons()
   renderAllJobViews()
   syncUnavailableNotice()
+  renderStudioContext()
+  scheduleStudioPreflight()
   if (state.wsTab === 'runtime') gaussianRuntime.open()
   if (state.wsTab === 'settings') loadDoctor()
   if (state.selected) {

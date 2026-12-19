@@ -132,6 +132,13 @@ func DiscoverWithOptions(bin, dataDir string, explicit *RuntimeSettings) (Runtim
 	return r, nil
 }
 
+func (r Runtime) MeshErrorKey() string      { return r.meshErrorKey }
+func (r Runtime) MeshErrorArgs() MsgArgs    { return r.meshErrorArgs }
+func (r Runtime) CUDAErrorKey() string      { return r.cudaErrorKey }
+func (r Runtime) CUDAErrorArgs() MsgArgs    { return r.cudaErrorArgs }
+func (r Runtime) OpenMVSErrorKey() string   { return r.openMVSErrorKey }
+func (r Runtime) OpenMVSErrorArgs() MsgArgs { return r.openMVSErrorArgs }
+
 func (r Runtime) Engines() []string {
 	var names []string
 	if r.mesh != nil {

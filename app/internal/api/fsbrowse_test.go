@@ -144,3 +144,22 @@ func TestInputPreflightAndThumb(t *testing.T) {
 		t.Fatalf("expected image/jpeg, got %q", ct)
 	}
 }
+
+func TestConfigExposesGaussianErrorKeyWhenUnavailable(t *testing.T) {
+	h := newTestFSHandler(t)
+	req := httptest.NewRequest(http.MethodGet, "/api/config", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 config, got %d", rec.Code)
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if avail, _ := cfg["gaussianAvailable"].(bool); !avail {
+		if k, _ := cfg["gaussianErrorKey"].(string); k == "" {
+			t.Fatalf("expected gaussianErrorKey when unavailable, got cfg=%+v", cfg)
+		}
+	}
+}

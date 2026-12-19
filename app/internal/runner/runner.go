@@ -61,11 +61,19 @@ type Features struct {
 	EmbedTextures        bool     `json:"embedTextures"`
 	PhotoParams          bool     `json:"photoParams,omitempty"`
 	GaussianAvailable    bool     `json:"-"`
-	GaussianError        string   `json:"-"`
-	GaussianEngines      []string `json:"-"`
-	GaussianMeshError    string   `json:"-"`
-	GaussianCUDAError    string   `json:"-"`
-	GaussianOpenMVSError string   `json:"-"`
+	GaussianError            string           `json:"-"`
+	GaussianErrorKey         string           `json:"-"`
+	GaussianErrorArgs        gaussian.MsgArgs `json:"-"`
+	GaussianEngines          []string         `json:"-"`
+	GaussianMeshError        string           `json:"-"`
+	GaussianMeshErrorKey     string           `json:"-"`
+	GaussianMeshErrorArgs    gaussian.MsgArgs `json:"-"`
+	GaussianCUDAError        string           `json:"-"`
+	GaussianCUDAErrorKey     string           `json:"-"`
+	GaussianCUDAErrorArgs    gaussian.MsgArgs `json:"-"`
+	GaussianOpenMVSError     string           `json:"-"`
+	GaussianOpenMVSErrorKey  string           `json:"-"`
+	GaussianOpenMVSErrorArgs gaussian.MsgArgs `json:"-"`
 	SemanticAvailable    bool     `json:"semanticAvailable,omitempty"`
 	SemanticError        string   `json:"semanticError,omitempty"`
 	ProtocolVersion      int      `json:"protocolVersion"`
@@ -184,14 +192,29 @@ func (e *Exec) refreshGaussianLocked() {
 	e.gaussian = rt
 	e.features.GaussianEngines = rt.Engines()
 	e.features.GaussianMeshError = rt.MeshError()
+	e.features.GaussianMeshErrorKey = rt.MeshErrorKey()
+	e.features.GaussianMeshErrorArgs = rt.MeshErrorArgs()
 	e.features.GaussianCUDAError = rt.CUDAError()
+	e.features.GaussianCUDAErrorKey = rt.CUDAErrorKey()
+	e.features.GaussianCUDAErrorArgs = rt.CUDAErrorArgs()
 	e.features.GaussianOpenMVSError = rt.OpenMVSError()
+	e.features.GaussianOpenMVSErrorKey = rt.OpenMVSErrorKey()
+	e.features.GaussianOpenMVSErrorArgs = rt.OpenMVSErrorArgs()
 	if err != nil {
 		e.features.GaussianAvailable = false
 		e.features.GaussianError = err.Error()
+		if k, a, ok := gaussian.ExtractCodedError(err); ok {
+			e.features.GaussianErrorKey = k
+			e.features.GaussianErrorArgs = a
+		} else {
+			e.features.GaussianErrorKey = ""
+			e.features.GaussianErrorArgs = nil
+		}
 	} else {
 		e.features.GaussianAvailable = true
 		e.features.GaussianError = ""
+		e.features.GaussianErrorKey = ""
+		e.features.GaussianErrorArgs = nil
 	}
 	if _, semErr := gaussian.DiscoverSemantic(context.Background(), binDir, e.DataDir, nil); semErr != nil {
 		e.features.SemanticAvailable = false
