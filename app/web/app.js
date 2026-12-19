@@ -1113,6 +1113,8 @@ function syncViewportUI() {
   frame.hidden = !hasLoaded
   empty.hidden = hasLoaded
   $('#viewport-immersive-btn').textContent = state.viewportImmersive ? t('vp.exitImmersive') : t('vp.immersive')
+  const detailsBtn = $('#viewport-details-btn')
+  if (detailsBtn) detailsBtn.disabled = !state.viewportJobId
 }
 
 function openPreview(id, lightweight = false, forcedKind = '', openSemantic = false) {
@@ -1132,7 +1134,7 @@ function openPreview(id, lightweight = false, forcedKind = '', openSemantic = fa
     : `/viewer.html${lightweight ? '?mode=light' : ''}`
   const sep = entry.includes('?') ? '&' : '?'
   const semParam = openSemantic && !lightweight ? '&semantic=1' : ''
-  const url = withToken(`${entry}${sep}job=${encodeURIComponent(targetId)}${kind}${semParam}`)
+  const url = withToken(`${entry}${sep}job=${encodeURIComponent(targetId)}${kind}${semParam}&embed=1`)
   state.viewportJobId = targetId
   $('#preview-frame').src = url
   switchWorkspaceTab('viewport')
@@ -1150,8 +1152,33 @@ $('#viewport-scene-select')?.addEventListener('change', event => {
   openPreview(id)
 })
 
+$('#viewport-details-btn')?.addEventListener('click', () => {
+  if (state.viewportJobId) openDetail(state.viewportJobId, 'job')
+})
+
 $('#viewport-semantic-btn')?.addEventListener('click', () => {
   if (state.viewportJobId) openPreview(state.viewportJobId, false, '', true)
+})
+
+function sendViewportBridgePrefs() {
+  const win = $('#preview-frame')?.contentWindow
+  if (!win) return
+  try {
+    win.postMessage({ type: 'jg:theme', theme: getTheme() }, location.origin)
+    win.postMessage({ type: 'jg:lang', lang: getLang() }, location.origin)
+  } catch {}
+}
+
+window.addEventListener('message', event => {
+  const frame = $('#preview-frame')
+  if (!frame || event.source !== frame.contentWindow) return
+  const msg = event.data
+  if (!msg || typeof msg !== 'object') return
+  if (msg.type === 'jg:ready') {
+    sendViewportBridgePrefs()
+  } else if (msg.type === 'jg:selection' && state.viewportJobId && !state.inspectorOpen) {
+    openDetail(state.viewportJobId, 'job')
+  }
 })
 
 $('#viewport-immersive-btn')?.addEventListener('click', () => {
@@ -1167,6 +1194,7 @@ $('#preview-frame')?.addEventListener('load', () => {
       lang: getLang(),
       theme: getTheme(),
     }, location.origin)
+    sendViewportBridgePrefs()
   } catch {}
 })
 

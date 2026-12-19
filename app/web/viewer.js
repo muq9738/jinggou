@@ -4,9 +4,25 @@ import { installModelCamera } from './viewer-camera.js';
 import { createRefinementTransition } from './refinement-transition.js';
 import { installMeasure } from './viewer-measure.js';
 import { installSemanticViewer } from './semantic-viewer.js';
-import { initI18n, t, applyI18n, getStagePreset, setStagePreset, onPrefsChange } from './i18n.js';
+import { initI18n, t, applyI18n, setLang, setTheme, getStagePreset, setStagePreset, onPrefsChange } from './i18n.js';
 
 initI18n();
+const __jgEmbedParams = new URLSearchParams(location.search);
+if (__jgEmbedParams.get('embed') === '1') {
+  document.documentElement.classList.add('jg-embed');
+}
+window.addEventListener('message', event => {
+  if (event.source !== window.parent || event.origin !== location.origin) return;
+  const msg = event.data;
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.type === 'jg:theme' && msg.theme) setTheme(msg.theme);
+  if (msg.type === 'jg:lang' && msg.lang) setLang(msg.lang);
+});
+try {
+  if (window.parent && window.parent !== window) {
+    window.parent.postMessage({ type: 'jg:ready', jobId: __jgEmbedParams.get('job') || '' }, location.origin);
+  }
+} catch {}
 
 function applyStageBackdrop(preset = getStagePreset()) {
   document.documentElement.dataset.stageTone = preset.tone;

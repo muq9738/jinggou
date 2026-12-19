@@ -5,9 +5,24 @@ import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { TilesRenderer } from '3d-tiles-renderer';
 import { createRefinementTransition } from './refinement-transition.js';
-import { initI18n, applyI18n, getStagePreset, setStagePreset, onPrefsChange, t } from './i18n.js';
+import { initI18n, applyI18n, setLang, setTheme, getStagePreset, setStagePreset, onPrefsChange, t } from './i18n.js';
 
 initI18n();
+if (new URLSearchParams(location.search).get('embed') === '1') {
+  document.documentElement.classList.add('jg-embed');
+}
+window.addEventListener('message', event => {
+  if (event.source !== window.parent || event.origin !== location.origin) return;
+  const msg = event.data;
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.type === 'jg:theme' && msg.theme) setTheme(msg.theme);
+  if (msg.type === 'jg:lang' && msg.lang) setLang(msg.lang);
+});
+try {
+  if (window.parent && window.parent !== window) {
+    window.parent.postMessage({ type: 'jg:ready', jobId: new URLSearchParams(location.search).get('job') || '' }, location.origin);
+  }
+} catch {}
 
 const parameters = new URLSearchParams(location.search);
 const jobId = parameters.get('job') || '';
