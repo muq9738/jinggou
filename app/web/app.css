@@ -88,7 +88,216 @@ html, body {
 
 button, input, select, textarea { font-family: inherit; }
 
-/* ---------------- Codex 3-Pane Split Shell ---------------- */
+/* ---------------- Custom Form Controls (Phase 3.1) ---------------- */
+
+.jg-select {
+  position: relative;
+  display: inline-flex;
+  width: 100%;
+  min-width: 0;
+}
+
+.jg-select-native {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0 0 0 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+  pointer-events: none !important;
+}
+
+.jg-select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 9px 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;
+}
+
+.jg-select-trigger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--text) 28%, transparent);
+  background: color-mix(in srgb, var(--bg-elevated) 92%, var(--text));
+}
+
+.jg-select-trigger:focus-visible,
+.jg-select.is-open .jg-select-trigger {
+  outline: none;
+  border-color: color-mix(in srgb, var(--status-run) 72%, var(--border-strong));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--status-run) 22%, transparent);
+}
+
+.jg-select-trigger:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.jg-select-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jg-select-chevron {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 auto;
+  color: var(--text-secondary);
+  transition: transform 140ms ease;
+}
+
+.jg-select.is-open .jg-select-chevron {
+  transform: rotate(180deg);
+}
+
+.jg-select-popover {
+  position: fixed;
+  z-index: 2600;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-dialog);
+  backdrop-filter: blur(18px);
+}
+
+.jg-select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.jg-select-option > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jg-select-option.is-active {
+  background: var(--bg-active);
+}
+
+.jg-select-option.is-selected {
+  font-weight: 560;
+}
+
+.jg-select-option:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.jg-select-check {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--status-ok);
+}
+
+/* Custom Checkboxes & Radios */
+input[type="checkbox"]:not(.switch),
+input[type="radio"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-content: center;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-track);
+  color: var(--cta-text);
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;
+}
+
+input[type="checkbox"]:not(.switch) {
+  border-radius: 4px;
+}
+
+input[type="radio"] {
+  border-radius: 50%;
+}
+
+input[type="checkbox"]:not(.switch)::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  transform: scale(0);
+  transition: transform 110ms ease;
+  background: var(--cta-text);
+  clip-path: polygon(14% 48%, 0 62%, 41% 100%, 100% 24%, 85% 11%, 40% 72%);
+}
+
+input[type="radio"]::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  transform: scale(0);
+  transition: transform 110ms ease;
+  background: var(--cta-text);
+}
+
+input[type="checkbox"]:not(.switch):checked,
+input[type="radio"]:checked {
+  background: var(--cta-bg);
+  border-color: var(--cta-bg);
+}
+
+input[type="checkbox"]:not(.switch):checked::before,
+input[type="radio"]:checked::before {
+  transform: scale(1);
+}
+
+input[type="checkbox"]:not(.switch):focus-visible,
+input[type="radio"]:focus-visible,
+input[type="checkbox"].switch:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--status-run) 28%, transparent);
+}
+
+input[type="checkbox"]:not(.switch):disabled,
+input[type="radio"]:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Override compact selects in inspector/viewport bars */
+.insp-log-controls .jg-select { width: auto; min-width: 92px; }
+.insp-log-controls .jg-select-trigger { height: 26px; font-size: 11.5px; padding: 0 7px 0 8px; }
+.viewport-bar .jg-select { width: auto; min-width: 180px; max-width: 320px; }
+.viewport-bar .jg-select-trigger { height: 28px; font-size: 12px; }
+.gr-row-actions .jg-select { width: auto; min-width: 180px; max-width: 280px; }
+.gr-row-actions .jg-select-trigger { height: 28px; font-size: 12px; }
+
 
 .codex-app {
   display: grid;

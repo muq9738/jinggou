@@ -15,6 +15,7 @@ import {
   translateApiError,
 } from './i18n.js'
 import { setupCertificateSettings } from './certificate-settings.js'
+import { enhanceSelects } from './controls.js'
 import { setupGaussianRuntime } from './gaussian-runtime.js'
 import { setupVideoImport } from './video-import.js'
 import {
@@ -100,6 +101,7 @@ async function api(path, options = {}) {
 
 // Initialize trilingual i18n and Dark/Light/System theme immediately.
 initI18n()
+enhanceSelects(document)
 
 function syncPrefButtons() {
   const themePref = getTheme()
